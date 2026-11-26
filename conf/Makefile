@@ -3789,7 +3789,7 @@ ESLINT_CONFIG_INSPECTOR_FLAGS ?= #v #~~ additional flags passed to `eslint-confi
 
 $(call _target,eslint-inspect): #~~ opens `eslint-config-inspector` #v
 	$(TRACE_PREFIX)$(call _require_file,$(ESLINT_CONFIG),ESLINT_CONFIG)
-	$(DEBUG_PREFIX)$(ESLINT_CONFIG_INSPECTOR) --config $(ESLINT_CONFIG) --port $(ESLINT_CONFIG_INSPECTOR_PORT) $(ARGS) \
+	$(DEBUG_PREFIX)$(ESLINT_CONFIG_INSPECTOR) --config $(if $(_IS_ESLINT_INSPECT_SERVED),$(ESLINT_CONFIG),$(call _host_path,$(ESLINT_CONFIG))) --port $(ESLINT_CONFIG_INSPECTOR_PORT) $(ARGS) \
 		$(if $(filter %-stats,$(_GOAL)),--stats) $(if $(_IS_ESLINT_INSPECT_SERVED),$(_SERVE_FLAGS)) $(ESLINT_CONFIG_INSPECTOR_FLAGS)
 
 $(call _target,eslint-inspect-stats): _GOAL := $(call _target,eslint-inspect-stats)

@@ -399,12 +399,12 @@ final class ContainerTest extends TestCase
     public function testAnInspectorTheProjectDefinesRunsOnThisMachineWithoutANodeService(): void
     {
         $result = $this->runMake(
-            ['eslint-inspect', 'ESLINT_CONFIG_INSPECTOR=echo inspector', 'ESLINT_CONFIG=package.json'],
+            ['eslint-inspect', 'ESLINT_CONFIG_INSPECTOR=echo inspector', 'ESLINT_CONFIG=/app/package.json'],
             self::getContainerEnvironment(self::BUN_DIRECTORY),
             self::BUN_DIRECTORY,
         );
 
-        self::assertSame("inspector --config package.json --port 7777\n", $result);
+        self::assertSame('inspector --config ' . self::getRealPath(self::BUN_DIRECTORY) . "/package.json --port 7777\n", $result);
     }
 
     /**
