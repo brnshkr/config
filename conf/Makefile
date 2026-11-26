@@ -4450,11 +4450,7 @@ interrupt() {
   done;
 };
 trap "interrupt; exit 130" INT TERM HUP;
-if [ "$$#" -gt 1 ]; then
-  "$$@";
-else
-  $(SHELL) $(_PROJECT_SHELLFLAGS) "$$1";
-fi;
+$(SHELL) $(_PROJECT_SHELLFLAGS) "$$@";
 status=$$?;
 [ "$$status" -ne 130 ] || { trap - INT TERM HUP; kill -INT 0; };
 exit "$$status"
@@ -4480,7 +4476,7 @@ endif
 define _enter_service
 $(if $(_HAS_CONTAINER) \
 	,$(strip $(if $(filter run,$(or $3,$(APP_SERVICE_MODE))),,$(call _start_service,$1)) $(if \
-		$(findstring _INTERRUPT_SCRIPT,$(value .SHELLFLAGS)),,$(SHELL) -c "$$_EXEC_SCRIPT" sh) $(if \
+		$(findstring _INTERRUPT_SCRIPT,$(value .SHELLFLAGS)),,$(SHELL) -c "$$_EXEC_SCRIPT" sh '"$$@"' sh) $(if \
 		$(filter run,$(or $3,$(APP_SERVICE_MODE))) \
 		,$(_COMPOSE) --progress quiet run --rm --no-deps, \
 		$(_COMPOSE) exec \

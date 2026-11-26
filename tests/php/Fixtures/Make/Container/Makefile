@@ -20,6 +20,9 @@ interrupted: #~~ ends its tool the way Ctrl+C does inside the container
 interrupted-spinner: #~~ ends its tool under the spinner the way Ctrl+C does inside the container
 	$(TRACE_PREFIX)$(call _spinner,$(RUN) sh -c 'kill -INT $$$$')
 
+long-line: #~~ says how much of a recipe line longer than one shell argument arrives
+	@echo "long-line=$$(printf '%s' '$(shell head -c 140000 /dev/zero | tr '\0' x)' | wc -c)"
+
 after-interrupted: #~~ says whether make went on after an interrupted tool
 	@echo after-interrupted=ran
 
