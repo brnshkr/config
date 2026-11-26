@@ -1508,7 +1508,7 @@ _$(_TARGET_PREFIX)environment-gate-$1:
 endef
 
 $(foreach ENVIRONMENT_TARGET,$(_ENVIRONMENT_TARGETS),$(eval $(call _environment_gate,$(firstword $(subst =, ,$(ENVIRONMENT_TARGET))),$(lastword $(subst =, ,$(ENVIRONMENT_TARGET))))))
-_TARGET_LINKS := $(subst |,=,$(patsubst @%,%,$(_TARGET_SOURCES)))
+export _TARGET_LINKS := $(subst |,=,$(patsubst @%,%,$(_TARGET_SOURCES)))
 
 ifeq ($(_TARGET_SOURCES),) # awk
 $(error [$(_LABEL)] `$(AWK)` found no targets. It is missing or no awk)
@@ -2112,7 +2112,7 @@ $(call _target,test-matrix): #~~ runs the tests once per `TEST_MATRIX` row #vv
 	$(DEBUG_PREFIX)set -f; \
 	report_error() { \
 		format="$$1"; shift; \
-		printf '$(call text,[$(_LABEL)],$(COLOR_ERROR)) '"$$format"'\n' "$$@" | $(call _render_inline_code,print,yes) >&2; \
+		printf '$(call text,[$(_LABEL)],$(COLOR_ERROR)) '"$$format"'\n' "$$@" | $(call _render_inline_code,newline,yes) >&2; \
 	}; \
 	refuse_row() { \
 		report_error "$$@"; \
@@ -4318,7 +4318,7 @@ endef
 #*
 define log
 printf '$(call text,[$(_LABEL)],$2) $1\n' $3$(if $(findstring `,$1$3), \
-	| $(call _render_inline_code,print,$(if $(filter no-autolink,$4),,yes))) >&2
+	| $(call _render_inline_code,newline,$(if $(filter no-autolink,$4),,yes))) >&2
 endef
 
 #**
@@ -4378,7 +4378,7 @@ define confirm
 		$(if $(filter yes,$2),true,false); \
 	else \
 		printf '%s $(call text,[$(if $(filter yes,$2),Y/n,y/N)],$(COLOR_NOTICE)) ' '$1' \
-			| $(call _render_inline_code,printf "%s"$(_COMMA) $$0,yes) >&2 \
+			| $(call _render_inline_code,none,yes) >&2 \
 			&& trap 'printf "\n" >&2; trap - $(_SIGNAL_INTERRUPT); kill -$(_SIGNAL_INTERRUPT) $$$$' $(_SIGNAL_INTERRUPT) \
 			&& read -r answer < /dev/tty \
 			&& trap - $(_SIGNAL_INTERRUPT) \
@@ -5274,11 +5274,11 @@ $(if $(and $(_IS_DEBUG),$(if $(_IS_TRACE),,1)),printf '%s\n' '$(subst $(_QUOTE),
 endef
 
 #**
-#* Renders every backticked span of a line as inline code, ending with the given awk action.
+#* Renders every backticked span of a line as inline code, ending the line with a newline or nothing.
 #* A span links to the target or the path it names only where the caller asks for it.
 #*
 #* parameters:
-#*   action: string
+#*   ending: OneOf<newline | none>
 #*   autolink?: OneOf<yes | no> = no
 #*
 #* returns: void
@@ -5291,74 +5291,84 @@ $(AWK) -v _OPEN='$(if $(_IS_NO_COLOR),`,$(call _ansi,$(COLOR_HIGHLIGHT)))' \
 	-v _APP_DIR='$(APP_DIR)' \
 	-v _PREFIX='$(_TARGET_PREFIX)' \
 	-v _STAGES=' $(DOTENV_STAGES) ' \
-	-v _TARGETS=' $(if $(filter yes,$2),$(_TARGET_LINKS)) ' ' \
-	function replace_placeholder(template, placeholder, value,    position, rendered_template) { \
-		rendered_template = ""; \
-		while ((position = index(template, placeholder))) { \
-			rendered_template = rendered_template substr(template, 1, position - 1) value; \
-			template = substr(template, position + length(placeholder)) \
-		} \
-		return rendered_template template \
-	} \
-	function render_url(template, path, line) { \
-		if (index(template, "{cwd}") && substr(path, 1, 1) == "/") { template = replace_placeholder(template, "{cwd}", ""); path = substr(path, 2) } \
-		else template = replace_placeholder(template, "{cwd}", _CWD); \
-		return replace_placeholder(replace_placeholder(template, "{file}", path), "{line}", line == "" ? 1 : line) \
-	} \
-	function get_target_definition(name,    key, position, definition, dash) { \
-		key = name; \
-		position = index(_TARGETS, " " key "="); \
-		if (!position && _PREFIX != "" && index(key, _PREFIX) == 1) { \
-			key = substr(key, length(_PREFIX) + 1); \
-			position = index(_TARGETS, " " key "=") \
-		} \
-		dash = index(key, "-"); \
-		if (!position && dash > 1 && index(_STAGES, " " substr(key, 1, dash - 1) " ")) { \
-			key = substr(key, dash + 1); \
-			position = index(_TARGETS, " " key "=") \
-		} \
-		if (!position) return ""; \
-		definition = substr(_TARGETS, position + length(key) + 2); \
-		return substr(definition, 1, index(definition, " ") - 1) \
-	} \
-	function quote_for_shell(text,    quoted_text, position) { \
-		quoted_text = ""; \
-		while ((position = index(text, "\047"))) { quoted_text = quoted_text substr(text, 1, position - 1) "\047\\\047\047"; text = substr(text, position + 1) } \
-		return "\047" quoted_text text "\047" \
-	} \
-	function render_hyperlink(path,    line, absolute_path, definition) { \
-		if (_URL == "") return ""; \
-		definition = get_target_definition(path); \
-		if (definition != "") path = definition; \
-		else if (path !~ /[\/.]/ || path ~ /[[:space:]]/) return ""; \
-		line = 1; \
-		if (match(path, /:[0-9]+$$/)) { \
-			line = substr(path, RSTART + 1); \
-			path = substr(path, 1, RSTART - 1) \
-		} \
-		if (substr(path, 1, 2) == "./") path = substr(path, 3); \
-		if (index(path, _APP_DIR "/") == 1) path = substr(path, length(_APP_DIR) + 2); \
-		else if (index(path, _CWD "/") == 1) path = substr(path, length(_CWD) + 2); \
-		absolute_path = substr(path, 1, 1) == "/" ? path : _CWD "/" path; \
-		if (system("test -r " quote_for_shell(absolute_path)) != 0) return ""; \
-		return "\033]8;;" render_url(_URL, path, line) "\033\\" \
-	} \
-	{ \
-		rendered_line = ""; \
-		while (match($$0, /`[^`]*`/)) { \
-			code_start = RSTART; \
-			code_length = RLENGTH; \
-			inline_code = substr($$0, code_start + 1, code_length - 2); \
-			gsub(/[[:cntrl:]]/, "?", inline_code); \
-			hyperlink = render_hyperlink(inline_code); \
-			hyperlink_end = hyperlink == "" ? "" : "\033]8;;\033\\"; \
-			rendered_line = rendered_line substr($$0, 1, code_start - 1) hyperlink _OPEN inline_code _CLOSE hyperlink_end; \
-			$$0 = substr($$0, code_start + code_length) \
-		} \
-		$$0 = rendered_line $$0; \
-		$1 \
-	}'
+	-v _ENDING='$1' \
+	"$$_INLINE_CODE_AWK"
 endef
+
+define _INLINE_CODE_AWK_SOURCE
+function replace_placeholder(template, placeholder, value,    position, rendered_template) {
+	rendered_template = ""
+	while ((position = index(template, placeholder))) {
+		rendered_template = rendered_template substr(template, 1, position - 1) value
+		template = substr(template, position + length(placeholder))
+	}
+	return rendered_template template
+}
+function render_url(template, path, line) {
+	if (index(template, "{cwd}") && substr(path, 1, 1) == "/") { template = replace_placeholder(template, "{cwd}", ""); path = substr(path, 2) }
+	else template = replace_placeholder(template, "{cwd}", _CWD)
+	return replace_placeholder(replace_placeholder(template, "{file}", path), "{line}", line == "" ? 1 : line)
+}
+function get_target_definition(name,    key, position, definition, dash) {
+	key = name
+	position = index(_TARGETS, " " key "=")
+	if (!position && _PREFIX != "" && index(key, _PREFIX) == 1) {
+		key = substr(key, length(_PREFIX) + 1)
+		position = index(_TARGETS, " " key "=")
+	}
+	dash = index(key, "-")
+	if (!position && dash > 1 && index(_STAGES, " " substr(key, 1, dash - 1) " ")) {
+		key = substr(key, dash + 1)
+		position = index(_TARGETS, " " key "=")
+	}
+	if (!position) return ""
+	definition = substr(_TARGETS, position + length(key) + 2)
+	return substr(definition, 1, index(definition, " ") - 1)
+}
+function quote_for_shell(text,    quoted_text, position) {
+	quoted_text = ""
+	while ((position = index(text, "\047"))) { quoted_text = quoted_text substr(text, 1, position - 1) "\047\\\047\047"; text = substr(text, position + 1) }
+	return "\047" quoted_text text "\047"
+}
+function render_hyperlink(path,    line, absolute_path, definition) {
+	if (_URL == "") return ""
+	definition = get_target_definition(path)
+	if (definition != "") path = definition
+	else if (path !~ /[\/.]/ || path ~ /[[:space:]]/) return ""
+	line = 1
+	if (match(path, /:[0-9]+$$/)) {
+		line = substr(path, RSTART + 1)
+		path = substr(path, 1, RSTART - 1)
+	}
+	if (substr(path, 1, 2) == "./") path = substr(path, 3)
+	if (index(path, _APP_DIR "/") == 1) path = substr(path, length(_APP_DIR) + 2)
+	else if (index(path, _CWD "/") == 1) path = substr(path, length(_CWD) + 2)
+	absolute_path = substr(path, 1, 1) == "/" ? path : _CWD "/" path
+	if (system("test -r " quote_for_shell(absolute_path)) != 0) return ""
+	return "\033]8;;" render_url(_URL, path, line) "\033\\"
+}
+BEGIN {
+	_TARGETS = " " ENVIRON["_TARGET_LINKS"] " "
+}
+{
+	rendered_line = ""
+	while (match($$0, /`[^`]*`/)) {
+		code_start = RSTART
+		code_length = RLENGTH
+		inline_code = substr($$0, code_start + 1, code_length - 2)
+		gsub(/[[:cntrl:]]/, "?", inline_code)
+		hyperlink = render_hyperlink(inline_code)
+		hyperlink_end = hyperlink == "" ? "" : "\033]8;;\033\\"
+		rendered_line = rendered_line substr($$0, 1, code_start - 1) hyperlink _OPEN inline_code _CLOSE hyperlink_end
+		$$0 = substr($$0, code_start + code_length)
+	}
+	$$0 = rendered_line $$0
+	if (_ENDING == "none") printf "%s", $$0
+	else print
+}
+endef
+
+export _INLINE_CODE_AWK = $(_INLINE_CODE_AWK_SOURCE)
 
 #**
 #* Builds an ANSI escape prefix from a combined color and modifier list.
