@@ -497,7 +497,10 @@ final readonly class ServiceArgumentBindingRule implements Rule
      */
     private function readClassName(?Expr $expr, Scope $scope): ?string
     {
-        if (!$expr instanceof ClassConstFetch || !$expr->class instanceof Name) {
+        if (!$expr instanceof ClassConstFetch
+            || !$expr->class instanceof Name
+            || !$expr->name instanceof Identifier
+            || $expr->name->toLowerString() !== 'class') {
             return null;
         }
 

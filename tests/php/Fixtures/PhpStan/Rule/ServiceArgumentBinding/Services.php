@@ -41,6 +41,16 @@ final class MailerFactory
 /**
  * @internal
  */
+final class ServiceIds
+{
+    public const string MAILER = 'app.mailer_by_constant';
+
+    private function __construct() {}
+}
+
+/**
+ * @internal
+ */
 final class Unrelated
 {
     public function set(string $id, ?string $class = null): self
@@ -66,6 +76,10 @@ final class Definitions
         $services->set('app.mailer', Mailer::class)
             ->arg('$dsn', 'smtp://localhost')
             ->arg('$retries', 3)
+        ;
+
+        $services->set(ServiceIds::MAILER, Mailer::class)
+            ->arg('$dsn', 'smtp://localhost')
         ;
 
         $services->set('app.first_class_callable', Mailer::class)
