@@ -71,6 +71,7 @@ src/php/PhpCsFixer/Fixer/ProperNameFixer.php
 src/php/PhpCsFixer/Fixer/Trait/FixerTrait.php
 src/php/PhpStan.php
 src/php/PhpStan/ProjectKernel.php
+src/php/PhpStan/Reflection.php
 src/php/PhpStan/Rule/ApiOrInternalTagRule.php
 src/php/PhpStan/Rule/Architecture/Architecture.php
 src/php/PhpStan/Rule/Architecture/Ddd/ApplicationNoInterfaceTest.php

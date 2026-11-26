@@ -68,6 +68,10 @@ final class Definitions
             ->arg('$retries', 3)
         ;
 
+        $services->set('app.first_class_callable', Mailer::class)
+            ->arg('$dsn', $unrelated->set(...))
+        ;
+
         $services->set(Mailer::class)
             ->arg('$dsn', 'smtp://localhost')
         ;

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Brnshkr\Config\PhpStan\Rule;
 
+use Brnshkr\Config\PhpStan\Reflection;
 use Brnshkr\Config\PhpStan\Rule\Trait\RuleTrait;
 use Brnshkr\Config\Tests\PhpStan\Rule\NamedArgumentsUsageRuleTest;
 use Override;
@@ -22,7 +23,6 @@ use PHPStan\Rules\Rule;
 use ReflectionException;
 
 use function array_any;
-use function array_values;
 use function sprintf;
 
 /**
@@ -87,7 +87,7 @@ final readonly class NamedArgumentsUsageRule implements Rule
             default                     => $this->resolveMethodCall($node, $scope),
         };
 
-        if ($target === null || !self::hasPositionalArgument(array_values($node->getArgs()))) {
+        if ($target === null || !self::hasPositionalArgument(Reflection::getArguments($node))) {
             return [];
         }
 
@@ -189,7 +189,7 @@ final readonly class NamedArgumentsUsageRule implements Rule
     }
 
     /**
-     * @param list<Arg> $arguments
+     * @param array<array-key, Arg> $arguments
      */
     private static function hasPositionalArgument(array $arguments): bool
     {

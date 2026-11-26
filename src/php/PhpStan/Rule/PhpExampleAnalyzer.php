@@ -9,6 +9,7 @@ use Brnshkr\Config\Str;
 use Brnshkr\Config\Tests\PhpStan\Rule\FencedCodeRuleTest;
 use Closure;
 use PhpParser\Node\Arg;
+use PhpParser\Node\ArgPlaceholder;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\Assign;
 use PhpParser\Node\Expr\CallLike;
@@ -228,7 +229,7 @@ final class PhpExampleAnalyzer
      */
     private function processCall(ClassReflection $classReflection, string $methodName, CallLike $callLike): ?array
     {
-        $arguments       = $callLike->getArgs();
+        $arguments       = $callLike->getRawArgs();
         $line            = $callLike->getStartLine();
         $methodReference = sprintf('%s::%s()', $classReflection->getName(), $methodName);
 
@@ -267,7 +268,7 @@ final class PhpExampleAnalyzer
     }
 
     /**
-     * @param array<array-key, Arg|VariadicPlaceholder> $arguments
+     * @param array<array-key, Arg|ArgPlaceholder|VariadicPlaceholder> $arguments
      *
      * @return ?ExampleMessage
      *
@@ -281,15 +282,15 @@ final class PhpExampleAnalyzer
     ): ?array {
         $hasNamedArgument = array_any(
             $arguments,
-            static fn (Arg|VariadicPlaceholder $argument): bool => $argument instanceof Arg
+            static fn (Arg|ArgPlaceholder|VariadicPlaceholder $argument): bool => !$argument instanceof VariadicPlaceholder
                 && $argument->name instanceof Identifier,
         );
 
         $hasPositionalArgument = array_any(
             $arguments,
-            static fn (Arg|VariadicPlaceholder $argument): bool => $argument instanceof Arg
+            static fn (Arg|ArgPlaceholder|VariadicPlaceholder $argument): bool => !$argument instanceof VariadicPlaceholder
                 && !$argument->name instanceof Identifier
-                && !$argument->unpack,
+                && (!$argument instanceof Arg || !$argument->unpack),
         );
 
         if ($hasNamedArgument && $classReflection->getNativeMethod($methodName)->acceptsNamedArguments()->no()) {
@@ -313,7 +314,7 @@ final class PhpExampleAnalyzer
     }
 
     /**
-     * @param array<array-key, Arg|VariadicPlaceholder> $arguments
+     * @param array<array-key, Arg|ArgPlaceholder|VariadicPlaceholder> $arguments
      *
      * @return ?ExampleMessage
      */
@@ -328,13 +329,13 @@ final class PhpExampleAnalyzer
         );
 
         foreach ($arguments as $argument) {
-            if ($argument instanceof Arg
+            if (!$argument instanceof VariadicPlaceholder
                 && $argument->name instanceof Identifier
                 && !$reflectionMethod->isVariadic()
                 && !in_array($argument->name->toString(), $parameterNames, true)) {
                 return [
                     'message' => sprintf(
-                        'Call to `%s` names unknown parameter `$%s`.',
+                        'Call to `%s` passes unknown named argument `$%s`.',
                         $methodReference,
                         $argument->name->toString(),
                     ),
@@ -349,7 +350,8 @@ final class PhpExampleAnalyzer
 
         $isUnpacked = array_any(
             $arguments,
-            static fn (Arg|VariadicPlaceholder $argument): bool => !$argument instanceof Arg || $argument->unpack,
+            static fn (Arg|ArgPlaceholder|VariadicPlaceholder $argument): bool => $argument instanceof VariadicPlaceholder
+                || ($argument instanceof Arg && $argument->unpack),
         );
 
         if ($isUnpacked || ($argumentCount >= $requiredCount && $argumentCount <= $maximumCount)) {
