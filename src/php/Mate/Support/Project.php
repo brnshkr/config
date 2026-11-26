@@ -5,19 +5,17 @@ declare(strict_types=1);
 namespace Brnshkr\Config\Mate\Support;
 
 use Brnshkr\Config\ComposerJson;
+use Brnshkr\Config\File;
 use Brnshkr\Config\Str;
 use Composer\InstalledVersions;
 use RuntimeException;
 use Symfony\AI\Mate\Encoding\ResponseEncoder;
 use Symfony\Component\Filesystem\Exception\IOException;
-use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Filesystem\Path;
 use Symfony\Component\Process\Exception\LogicException;
 use Symfony\Component\Process\Exception\RuntimeException as ProcessRuntimeException;
 use Symfony\Component\Process\Process;
 
-use function is_file;
-use function is_readable;
 use function sprintf;
 use function Symfony\Component\String\s;
 
@@ -53,9 +51,10 @@ final class Project
             return false;
         }
 
-        return !is_file($makefilePath)
-            || !is_readable($makefilePath)
-            || !Str::contains(new Filesystem()->readFile($makefilePath), '###> ' . $packageFullName . ' ###');
+        $makefileContents = File::read($makefilePath);
+
+        return $makefileContents === null
+            || !Str::contains($makefileContents, '###> ' . $packageFullName . ' ###');
     }
 
     /**

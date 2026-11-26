@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Brnshkr\Config\Mate\Tool;
 
+use Brnshkr\Config\File;
 use Brnshkr\Config\Json;
 use Brnshkr\Config\Mate\Support\Project;
 use Brnshkr\Config\ProjectDirectory;
@@ -102,7 +103,7 @@ final class TestTool
         $snapshotHashesBeforeRun = $this->getDirtySnapshotHashes();
         $result                  = $this->runSuite($suiteSettings, $filter, $doUpdateSnapshots, $arguments, $reportPath);
         $snapshotHashesAfterRun  = $this->getDirtySnapshotHashes();
-        $report                  = $filesystem->readFile($reportPath);
+        $report                  = File::read($reportPath) ?? throw Project::createUnexpectedOutputException($suite === 'php' ? 'phpunit' : 'vitest');
 
         $filesystem->remove($reportPath);
 

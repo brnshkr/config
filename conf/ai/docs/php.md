@@ -13,6 +13,8 @@
   or calls the `Str` method wrapping it, such as `Str::split()`.
   The `autoload-dev` directories may call `getenv` and `putenv` and use superglobals.
   Everything else reads the environment through `Str::fromEnvironment()` or `Str::getEnvironment()`.
+- Shipped code reads and writes files through `File::read()`, `File::write()` and `File::append()`,
+  never `Filesystem::readFile()`. `tests/` keep `Filesystem`.
 - Checked exceptions are declared with `@throws`, except in the `autoload-dev` directories.
 - An `@internal` symbol is usable at or below its own namespace, or below the namespace written after the tag:
   `@internal Brnshkr\Config`.
