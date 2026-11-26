@@ -21,8 +21,6 @@ use function array_merge;
 use function array_unique;
 use function array_values;
 use function dirname;
-use function file_get_contents;
-use function file_put_contents;
 use function getcwd;
 use function in_array;
 use function is_array;
@@ -611,14 +609,15 @@ final class ComposerJson
             ->toString()
         ;
 
-        // @phpstan-ignore symplify.forbiddenFuncCall (Avoid using symfony/filesystem since this class is shared by all modules and not all of them rely on it)
-        if (file_put_contents($this->path, $data) === false) {
+        try {
+            File::write($this->path, $data);
+        } catch (RuntimeException $runtimeException) {
             $this->data = $previousData;
 
             throw new RuntimeException(sprintf(
                 'Failed to write composer.json content to file "%s".',
                 $this->path,
-            ));
+            ), (int) $runtimeException->getCode(), $runtimeException);
         }
 
         $this->data = null;
@@ -999,12 +998,7 @@ final class ComposerJson
      */
     private function readJsonFile(string $path): array
     {
-        if (!is_file($path) || !is_readable($path)) {
-            return [];
-        }
-
-        // @phpstan-ignore symplify.forbiddenFuncCall (Avoid using symfony/filesystem since this class is shared by all modules and not all of them rely on it)
-        return $this->decodeJson(file_get_contents($path) ?: '[]', $path);
+        return $this->decodeJson(File::read($path) ?: '[]', $path);
     }
 
     /**

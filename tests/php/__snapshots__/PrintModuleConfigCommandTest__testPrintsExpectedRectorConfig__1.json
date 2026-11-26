@@ -114,6 +114,7 @@
         "./src/php/EditorUrl.php",
         "./src/php/Exception/UnreachableException.php",
         "./src/php/FencedCode.php",
+        "./src/php/File.php",
         "./src/php/FileFinder.php",
         "./src/php/Json.php",
         "./src/php/Logger.php",

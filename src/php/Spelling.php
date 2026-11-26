@@ -13,7 +13,6 @@ use function array_is_list;
 use function array_map;
 use function array_values;
 use function basename;
-use function file_get_contents;
 use function in_array;
 use function is_array;
 use function is_file;
@@ -83,7 +82,7 @@ final class Spelling
         $findings  = [];
 
         foreach ($filePaths as $filePath) {
-            $fileContents = self::readFile($rootDirectory . '/' . $filePath);
+            $fileContents = File::read($rootDirectory . '/' . $filePath);
 
             if ($fileContents === null) {
                 continue;
@@ -567,7 +566,7 @@ final class Spelling
     private static function readSettings(string $settingsPath): array
     {
         $settings     = self::readShippedDefaults();
-        $fileContents = self::readFile($settingsPath);
+        $fileContents = File::read($settingsPath);
 
         if ($fileContents === null) {
             return $settings;
@@ -615,7 +614,7 @@ final class Spelling
      */
     private static function readShippedDefaults(): array
     {
-        $fileContents = self::readFile(__DIR__ . '/../../' . self::DEFAULTS_PATH);
+        $fileContents = File::read(__DIR__ . '/../../' . self::DEFAULTS_PATH);
 
         if ($fileContents === null) {
             throw new RuntimeException(sprintf(
@@ -626,17 +625,5 @@ final class Spelling
         }
 
         return Json::decode($fileContents);
-    }
-
-    private static function readFile(string $filePath): ?string
-    {
-        if (!is_file($filePath) || !is_readable($filePath)) {
-            return null;
-        }
-
-        // @phpstan-ignore symplify.forbiddenFuncCall (Avoid using symfony/filesystem here to keep package as lightweight as possible)
-        $fileContents = file_get_contents($filePath);
-
-        return $fileContents === false ? null : $fileContents;
     }
 }
