@@ -3,7 +3,9 @@ STARTUP_TARGETS :=
 APP_SERVICE := php-app bun-app
 
 ###> brnshkr/config ###
-_BRNSHKR_CONFIG_PATHS := $(or $(wildcard $(CURDIR)/node_modules/@brnshkr/config/conf/Makefile $(CURDIR)/vendor/brnshkr/config/conf/Makefile),$(CURDIR)/node_modules/@brnshkr/config/conf/Makefile $(CURDIR)/$(or $(if $(wildcard $(CURDIR)/composer.json),$(shell awk 'match($$0, /"vendor-dir"[[:space:]]*:[[:space:]]*"[^"]*"/) { vendor_directory = substr($$0, RSTART, RLENGTH); sub(/^[^:]*:[[:space:]]*"/, "", vendor_directory); sub(/"$$/, "", vendor_directory); print vendor_directory; exit }' $(CURDIR)/composer.json)), vendor)/brnshkr/config/conf/Makefile)
+_BRNSHKR_VENDOR_DIR    = $(or $(if $(wildcard $(CURDIR)/composer.json),$(shell awk 'match($$0, /"vendor-dir"[[:space:]]*:[[:space:]]*"[^"]*"/) { vendor_directory = substr($$0, RSTART, RLENGTH); sub(/^[^:]*:[[:space:]]*"/, "", vendor_directory); sub(/"$$/, "", vendor_directory); print vendor_directory; exit }' $(CURDIR)/composer.json)),vendor)
+_BRNSHKR_CONFIG_PATHS := $(or $(wildcard $(CURDIR)/node_modules/@brnshkr/config/conf/Makefile $(CURDIR)/vendor/brnshkr/config/conf/Makefile),$(CURDIR)/node_modules/@brnshkr/config/conf/Makefile $(CURDIR)/$(_BRNSHKR_VENDOR_DIR)/brnshkr/config/conf/Makefile)
+_BRNSHKR_INSTALLS     := $(if $(wildcard $(CURDIR)/package.json),$(CURDIR)/node_modules) $(if $(wildcard $(CURDIR)/composer.json),$(CURDIR)/$(if $(wildcard $(CURDIR)/vendor),vendor,$(_BRNSHKR_VENDOR_DIR)))
 
 ifeq ($(wildcard $(_BRNSHKR_CONFIG_PATHS)),)
 bootstrap:
@@ -12,6 +14,9 @@ bootstrap:
 	@for path in $(_BRNSHKR_CONFIG_PATHS); do [ -r "$$path" ] && exit 0; done; echo 'brnshkr/config is not installed' >&2; exit 1
 	@$(MAKE) --no-print-directory startup
 else
+ifneq ($(wildcard $(_BRNSHKR_INSTALLS)),$(strip $(_BRNSHKR_INSTALLS)))
+bootstrap: startup
+endif
 include $(firstword $(wildcard $(_BRNSHKR_CONFIG_PATHS)))
 endif
 ###< brnshkr/config ###
