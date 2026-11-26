@@ -6,6 +6,7 @@ namespace Brnshkr\Config\Composer;
 
 use Brnshkr\Config\Composer\Command\CommandProvider;
 use Brnshkr\Config\ComposerJson;
+use Brnshkr\Config\File;
 use Brnshkr\Config\Json;
 use Brnshkr\Config\Mate\Support\Project;
 use Brnshkr\Config\ProjectDirectory;
@@ -22,7 +23,6 @@ use JsonException;
 use Override;
 use RuntimeException;
 use Symfony\Component\Filesystem\Exception\IOException;
-use Symfony\Component\Filesystem\Filesystem;
 
 use function is_array;
 use function is_file;
@@ -152,11 +152,14 @@ final class Plugin implements Capable, EventSubscriberInterface, PluginInterface
             }
         }
 
-        if ($record !== '') {
-            new Filesystem()->appendToFile(
-                $rootDirectory . '/' . ProjectDirectory::getOwnCache() . '/' . self::DISABLED_SKILLS_RECORD,
-                $record,
-            );
+        if ($record === '') {
+            return;
+        }
+
+        try {
+            File::append($rootDirectory . '/' . ProjectDirectory::getOwnCache() . '/' . self::DISABLED_SKILLS_RECORD, $record);
+        } catch (RuntimeException $runtimeException) {
+            $this->console->writeWarning($runtimeException->getMessage());
         }
     }
 }
