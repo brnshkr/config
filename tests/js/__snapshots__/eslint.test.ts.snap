@@ -24923,7 +24923,7 @@ exports[`expected eslint config > diff: 21.css (from 20.toml) 1`] = `
         2,
       ],
       "cssicorn/lowercase": [
-        2,
+        0,
       ],
       "cssicorn/no-clamped-values": [
         2,
@@ -25096,7 +25096,7 @@ exports[`expected eslint config > diff: 21.css (from 20.toml) 1`] = `
         2,
       ],
       "cssicorn/prefer-short-hex-color": [
-        2,
+        0,
       ],
       "cssicorn/prefer-subgrid": [
         2,

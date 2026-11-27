@@ -136,6 +136,7 @@ const buildCssicornRules = (
   pluginCssicorn
     ? {
       ...pluginCssicorn.configs.recommended.rules,
+      'cssicorn/lowercase': 'off',
       'cssicorn/no-layout-animations': 'error',
       'cssicorn/no-unscoped-nesting-selector': [
         'error',
@@ -143,6 +144,7 @@ const buildCssicornRules = (
           scopingRootAtRules: getScopingRootAtRules(dialect),
         },
       ],
+      'cssicorn/prefer-short-hex-color': 'off',
       'cssicorn/require-prefers-reduced-motion': 'error',
     }
     : undefined
