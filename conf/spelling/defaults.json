@@ -25,6 +25,7 @@
   ],
   "ignorePatterns": [
     "(^|/)\\.agents/skills/",
+    "(^|/)\\.yarn/releases/",
     "(^|/)__generated__/",
     "(^|/)__snapshots__/",
     "(^|/)tests/(.*/)?[Ff]ixtures?/"
