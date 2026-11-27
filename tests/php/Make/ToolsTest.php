@@ -17,6 +17,7 @@ use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Filesystem\Path;
 use Symfony\Component\Finder\Finder;
 use Symfony\Component\Finder\SplFileInfo;
+use Symfony\Component\Process\Process;
 
 use function array_map;
 use function array_values;
@@ -37,6 +38,7 @@ final class ToolsTest extends TestCase
     private const string COMPOSER_DIRECTORY      = __DIR__ . '/../Fixtures/Make/ComposerDirectories';
     private const string GITHUB_EVENTS_DIRECTORY = __DIR__ . '/../Fixtures/Make/GitHubEvents';
     private const string DEPLOY_DIRECTORY        = __DIR__ . '/../Fixtures/Make/Deploy';
+    private const string COMMIT_PLACEHOLDER      = '<commit>';
 
     #[Before]
     #[After]
@@ -227,15 +229,32 @@ final class ToolsTest extends TestCase
     #[DataProvider('provideCommitlintReadsTheRangeTheCiNamesCases')]
     public function testCommitlintReadsTheRangeTheCiNames(array $environment, string $expectedSource): void
     {
+        $toolsDirectory = $this->getFixtureCopy(self::TOOLS_DIRECTORY);
+        $filesystem     = new Filesystem();
+
+        self::commitInto($toolsDirectory, 'chore(init): start');
+        new Process(['git', 'update-ref', 'refs/remotes/origin/master', 'HEAD'], $toolsDirectory)->mustRun();
+        $filesystem->remove($toolsDirectory . '/.git/COMMIT_EDITMSG');
+
+        $commit = Str::trim(new Process(['git', 'rev-parse', 'HEAD'], $toolsDirectory)->mustRun()->getOutput());
+
+        if (isset($environment['GITHUB_EVENT_PATH'])) {
+            $eventPath = $toolsDirectory . '/event.json';
+
+            $filesystem->dumpFile($eventPath, Str::replace($filesystem->readFile($environment['GITHUB_EVENT_PATH']), self::COMMIT_PLACEHOLDER, $commit));
+
+            $environment['GITHUB_EVENT_PATH'] = $eventPath;
+        }
+
         $result = $this->runMake(['-n', 'commitlint'], [
             'CI_COMMIT_BEFORE_SHA'           => '',
             'CI_MERGE_REQUEST_DIFF_BASE_SHA' => '',
             'GITHUB_BASE_REF'                => '',
             'GITHUB_EVENT_PATH'              => '',
-            ...$environment,
-        ], self::TOOLS_DIRECTORY);
+            ...array_map(static fn (string $value): string => Str::replace($value, self::COMMIT_PLACEHOLDER, $commit), $environment),
+        ], $toolsDirectory);
 
-        self::assertStringContainsString($expectedSource, $result);
+        self::assertStringContainsString(Str::replace($expectedSource, self::COMMIT_PLACEHOLDER, $commit), $result);
     }
 
     /**
@@ -243,9 +262,10 @@ final class ToolsTest extends TestCase
      */
     public static function provideCommitlintReadsTheRangeTheCiNamesCases(): iterable
     {
-        $commit      = 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2';
-        $emptyCommit = '0000000000000000000000000000000000000000';
-        $commitRange = '--from ' . $commit . ' --to HEAD';
+        $commit        = self::COMMIT_PLACEHOLDER;
+        $missingCommit = 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2';
+        $emptyCommit   = '0000000000000000000000000000000000000000';
+        $commitRange   = '--from ' . $commit . ' --to HEAD';
 
         yield 'GitHub pull request' => [['GITHUB_BASE_REF' => 'master'], '--from origin/master --to HEAD'];
 
@@ -258,6 +278,8 @@ final class ToolsTest extends TestCase
         yield 'GitLab push' => [['CI_COMMIT_BEFORE_SHA' => $commit], $commitRange];
 
         yield 'GitLab new branch' => [['CI_COMMIT_BEFORE_SHA' => $emptyCommit], '--last'];
+
+        yield 'a missing start commit' => [['CI_COMMIT_BEFORE_SHA' => $missingCommit], '--last'];
 
         yield 'a range set by hand' => [
             [

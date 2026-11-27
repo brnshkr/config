@@ -3727,12 +3727,12 @@ _GITHUB_PUSH_START = $(if $(wildcard $(GITHUB_EVENT_PATH)),$(shell $(AWK) \
 	'match($$0, /"before"[[:space:]]*:[[:space:]]*"[0-9a-f]+"/) { before = substr($$0, RSTART, RLENGTH); gsub(/.*"before"[[:space:]]*:[[:space:]]*"|"$$/, "", before); print before; exit }' \
 	'$(GITHUB_EVENT_PATH)'))
 
-_CI_RANGE_START = $(filter-out $(_EMPTY_COMMIT),$(firstword \
+_CI_RANGE_START = $(foreach COMMIT,$(filter-out $(_EMPTY_COMMIT),$(firstword \
 	$(if $(GITHUB_BASE_REF),origin/$(GITHUB_BASE_REF)) \
 	$(_GITHUB_PUSH_START) \
 	$(CI_MERGE_REQUEST_DIFF_BASE_SHA) \
 	$(CI_COMMIT_BEFORE_SHA) \
-))
+)),$(shell $(GIT) cat-file -e '$(COMMIT)^{commit}' 2>/dev/null && printf '%s' '$(COMMIT)'))
 
 _LAYERED_CONFIGS += $(call _layered,$(COMMITLINT_CONFIG),mjs)
 
