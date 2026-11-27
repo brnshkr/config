@@ -640,7 +640,12 @@ BEGIN {
 		exit
 	}
 	if (_ENVIRONMENT) {
-		for (name_index = 1; name_index <= order_count; name_index += 1) if (order[name_index] in is_loaded || order[name_index] == _ENV_KEY) printf "%s=%s ", order[name_index], quote_for_shell(value_by_name[order[name_index]])
+		for (name_index = 1; name_index <= order_count; name_index += 1) {
+			name = order[name_index]
+			if (!(name in is_loaded) && name != _ENV_KEY) continue
+			if (_FALLBACK) printf "%s=$${%s-%s} ", name, name, quote_for_shell(value_by_name[name])
+			else printf "%s=%s ", name, quote_for_shell(value_by_name[name])
+		}
 		exit
 	}
 	printf "_DOTENV_STAGE := %s%s", escape_for_make(environment), _SEPARATOR
@@ -958,6 +963,12 @@ _HAS_DOCKER := $(if $(_IS_DETECTED_BY_PARENT),$(_HAS_DOCKER),$(if $(COMPOSE_FILE
 _DOTENV_DEFAULT_ENVIRONMENT := $(if $(and $(_HAS_CONTAINER),$(if $(_IS_DETECTED_BY_PARENT),,1),$(wildcard $(_DOTENV_BASE) $(_DOTENV_BASE).dist $(_DOTENV_DUMP))),$(if \
 	$(filter $(DOTENV_DEFAULT_ENV),$(_DOTENV_STAGE)),$(_DOTENV_ENVIRONMENT), \
 	$(shell $(_DOTENV_RESET)$(AWK) $(_DOTENV_AWK_FLAGS) -v _ENV_VALUE='$(DOTENV_DEFAULT_ENV)' -v _ENVIRONMENT=1 $(call _quote_program,$(_DOTENV_AWK)))))
+
+_DOTENV_DEFAULT_FALLBACKS := $(if $(_IS_DETECTED_BY_PARENT),$(value _DOTENV_DEFAULT_FALLBACKS),$(if \
+	$(and $(_HAS_CONTAINER),$(wildcard $(_DOTENV_BASE) $(_DOTENV_BASE).dist $(_DOTENV_DUMP))), \
+	$(shell $(_DOTENV_RESET)$(AWK) $(_DOTENV_AWK_FLAGS) -v _ENV_VALUE='$(DOTENV_DEFAULT_ENV)' -v _ENVIRONMENT=1 -v _FALLBACK=1 $(call _quote_program,$(_DOTENV_AWK)))))
+
+_DOTENV_FALLBACK_WRAPPER = $(if $(and $(_IS_IN_STAGE),$(_DOTENV_DEFAULT_FALLBACKS)),$(SHELL) -c 'eval "export $$_DOTENV_DEFAULT_FALLBACKS"; exec "$$@"' sh )
 
 ifneq ($(_HAS_CONTAINER),) # container
 
@@ -1395,6 +1406,7 @@ _HAS_DIST        := $(or $(_HAS_ASSET_MAPPER),$(_HAS_BUN_BUILD),$(DIST_TARGETS))
 export _BRNSHKR_DETECTED_IN := $(CURDIR)
 export _COMPOSE_SERVICES
 export _DETECTED_EDITOR
+export _DOTENV_DEFAULT_FALLBACKS
 export _DOTENV_FEATURES
 export _HAS_ACTIONLINT
 export _HAS_DOCKER
@@ -2960,13 +2972,13 @@ COMPOSE_LOGS_FLAGS  ?= --follow#~~ additional flags passed to `compose logs`
 SERVICE_SHELL       ?= sh#~~ program a service's shell starts
 
 $(call _target,up): #~~ starts the services the tools need
-	$(TRACE_PREFIX)$(call _spinner,$(_COMPOSE) up $(COMPOSE_UP_FLAGS) $(ARGS))
+	$(TRACE_PREFIX)$(call _spinner,$(_DOTENV_FALLBACK_WRAPPER)$(_COMPOSE) up $(COMPOSE_UP_FLAGS) $(ARGS))
 
 $(call _target,down): #~~ stops the services
-	$(TRACE_PREFIX)$(call _spinner,$(_COMPOSE) down $(COMPOSE_DOWN_FLAGS) $(ARGS))
+	$(TRACE_PREFIX)$(call _spinner,$(_DOTENV_FALLBACK_WRAPPER)$(_COMPOSE) down $(COMPOSE_DOWN_FLAGS) $(ARGS))
 
 $(call _target,ps): #~~ lists what is running
-	$(TRACE_PREFIX)$(call _spinner,$(_COMPOSE) ps $(ARGS))
+	$(TRACE_PREFIX)$(call _spinner,$(_DOTENV_FALLBACK_WRAPPER)$(_COMPOSE) ps $(ARGS))
 
 $(call _target,shell): _GOAL := $(call _target,shell)
 $(call _target,shell): $(_TARGET_PREFIX)$(or $(_TOOL_SERVICE),$(APP_SERVICE))-shell #~~ opens a shell in the service the tools run in
@@ -2998,7 +3010,7 @@ $(call _service_targets,shell,$(_ENTERED_SERVICES)): $(_TARGET_PREFIX)%-shell:
 	$(DEBUG_PREFIX)$(call _enter_service,$*) $(or $(_SERVICE_ARGS),$(SERVICE_SHELL))
 
 $(call _service_targets,logs,$(_ENTERED_SERVICES)): $(_TARGET_PREFIX)%-logs:
-	$(DEBUG_PREFIX)$(_COMPOSE) logs $(COMPOSE_LOGS_FLAGS) $* $(_SERVICE_ARGS)
+	$(DEBUG_PREFIX)$(_DOTENV_FALLBACK_WRAPPER)$(_COMPOSE) logs $(COMPOSE_LOGS_FLAGS) $* $(_SERVICE_ARGS)
 
 endif # /entered services
 
@@ -3012,7 +3024,7 @@ $(call _service_targets,exec,$(_TARGETED_SERVICES)): $(_TARGET_PREFIX)%-exec:
 	$(DEBUG_PREFIX)$(call _enter_service,$*,,$(if $(filter $*,$(_THROWAWAY_SERVICES)),run)) $(_SERVICE_ARGS)
 
 $(call _service_targets,build,$(_TARGETED_SERVICES)): $(_TARGET_PREFIX)%-build:
-	$(DEBUG_PREFIX)$(_COMPOSE) build $(COMPOSE_BUILD_FLAGS) $(_SERVICE_ARGS) $*
+	$(DEBUG_PREFIX)$(_DOTENV_FALLBACK_WRAPPER)$(_COMPOSE) build $(COMPOSE_BUILD_FLAGS) $(_SERVICE_ARGS) $*
 
 endif # /services
 
@@ -4475,7 +4487,7 @@ endif
 #*
 define _enter_service
 $(if $(_HAS_CONTAINER) \
-	,$(strip $(if $(filter run,$(or $3,$(APP_SERVICE_MODE))),,$(call _start_service,$1)) $(if \
+	,$(_DOTENV_FALLBACK_WRAPPER)$(strip $(if $(filter run,$(or $3,$(APP_SERVICE_MODE))),,$(call _start_service,$1)) $(if \
 		$(findstring _INTERRUPT_SCRIPT,$(value .SHELLFLAGS)),,$(SHELL) -c "$$_EXEC_SCRIPT" sh '"$$@"' sh) $(if \
 		$(filter run,$(or $3,$(APP_SERVICE_MODE))) \
 		,$(_COMPOSE) --progress quiet run --rm --no-deps, \

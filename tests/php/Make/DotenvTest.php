@@ -84,6 +84,7 @@ final class DotenvTest extends TestCase
 
         self::assertStringContainsString('app-dir=/srv/from-environment-file', $commandLine);
         self::assertSame($this->runMake(['test-app-dir'], $environment, $directory), $commandLine);
+        self::assertStringContainsString('ps-sees=from-the-default-stage', $this->runMake(['test-ps'], $environment, $directory));
     }
 
     public function testDotenvResolution(): void
