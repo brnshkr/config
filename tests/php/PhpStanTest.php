@@ -393,6 +393,26 @@ final class PhpStanTest extends TestCase
         self::assertArrayNotHasKey('excludePaths', $absoluteParameters);
     }
 
+    public function testALinkedDirectoryBelowAnAnalyzedPathIsExcluded(): void
+    {
+        $projectDirectory  = __DIR__ . '/Fixtures/PhpStan/LinkedDirectory';
+        $previousDirectory = getcwd() ?: '.';
+
+        chdir($projectDirectory);
+
+        try {
+            $parameters          = PhpStan::getConfig()['parameters'];
+            $followingParameters = PhpStan::getConfig(new Finder()->in('.')->followLinks())['parameters'];
+        } finally {
+            chdir($previousDirectory);
+        }
+
+        self::assertSame([$projectDirectory . '/public'], $parameters['paths'] ?? null);
+        self::assertSame(['analyseAndScan' => [$projectDirectory . '/public/bundles']], $parameters['excludePaths'] ?? null);
+        self::assertSame([$projectDirectory . '/public'], $followingParameters['paths'] ?? null);
+        self::assertArrayNotHasKey('excludePaths', $followingParameters);
+    }
+
     public function testPathsAreAddedAndRemovedWithoutTouchingTheRest(): void
     {
         $paths = PhpStan::getBuilder()

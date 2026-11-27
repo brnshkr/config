@@ -2394,11 +2394,20 @@ final class PhpStan
             |> array_values(...)
             |> self::convertFilesToMinimalAnalysisPaths(...);
 
-        $filePathsInDirectories = $directoryPaths === []
+        $pathsInDirectories = $directoryPaths === []
             ? []
-            : FileFinder::getFilePaths(new Finder()->in($directoryPaths), self::ANALYZED_FILE_EXTENSIONS);
+            : FileFinder::excludeIgnored(new Finder()->in($directoryPaths)->ignoreDotFiles(false))
+                ->filter(static fn (SymfonySplFileInfo $entry): bool => $entry->isLink() && $entry->isDir()
+                    ? !array_any(
+                        $analyzedPaths,
+                        static fn (string $path): bool => Str::startsWith($path, $entry->getPathname() . '/'),
+                    )
+                    : $entry->isFile() && in_array($entry->getExtension(), self::ANALYZED_FILE_EXTENSIONS, true))
+                |> iterator_to_array(...)
+                |> array_keys(...)
+        ;
 
-        $excludedPaths = array_diff($filePathsInDirectories, $analyzedPaths)
+        $excludedPaths = array_diff($pathsInDirectories, $analyzedPaths)
             |> array_values(...)
             |> (static fn (array $paths): array => self::convertFilesToMinimalExcludedPaths($paths, $analyzedPaths));
 

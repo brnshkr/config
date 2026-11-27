@@ -120,10 +120,21 @@ final readonly class FileFinder
             }
         }
 
-        return $finder
+        return self::excludeIgnored($finder)
             ->files()
             ->ignoreDotFiles(false)
             ->sortByCaseInsensitiveName(true)
+        ;
+    }
+
+    /**
+     * @internal
+     *
+     * @throws RuntimeException
+     */
+    public static function excludeIgnored(Finder $finder): Finder
+    {
+        return $finder
             ->notPath([
                 'config/reference.php',
                 '/^tests(?:\/.+)?\/[Ff]ixtures?/',
