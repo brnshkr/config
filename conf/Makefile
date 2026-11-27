@@ -302,7 +302,7 @@ endef
 #* returns: string
 #*
 define _quote_program
-"$$(printf '%b' '$(subst $(_NEWLINE),\n,$(subst \,\\,$1))')"
+"$$(printf '%b' '$(subst $(_NEWLINE),\n,$(subst $(_OPEN_BRACE),\0173,$(subst \,\\,$1)))')"
 endef
 
 _DIGITS                   := 0 1 2 3 4 5 6 7 8 9
@@ -385,10 +385,11 @@ UPDATE_CA_CERTS ?= update-ca-certificates#~~ path to `update-ca-certificates` bi
 WSLPATH         ?= wslpath#~~ path to `wslpath` binary
 XARGS           ?= xargs#~~ path to `xargs` binary
 
-_COMMA := ,
-_HASH  := \#
-_QUOTE := '
-_SPACE := $(subst ,, )
+_COMMA      := ,
+_HASH       := \#
+_OPEN_BRACE := {
+_QUOTE      := '
+_SPACE      := $(subst ,, )
 
 #**
 #* Joins a list the way `Str::joinAsQuotedList()` and its JavaScript twin do, so the three read alike.
