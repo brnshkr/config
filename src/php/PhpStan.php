@@ -1554,8 +1554,8 @@ final class PhpStan
      * @example
      * ```php
      * $builder->addArchitecture([
-     *     ...Architecture::laravel(root: 'Acme'),
-     *     ...Architecture::doctrine(root: 'Acme'),
+     *     Architecture::laravel(root: 'Acme'),
+     *     Architecture::doctrine(root: 'Acme'),
      * ]);
      * ```
      */
