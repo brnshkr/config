@@ -402,7 +402,7 @@ final class ConfigsTest extends TestCase
     {
         $configsDirectory = $this->getFixtureCopy(self::CONFIGS_DIRECTORY);
 
-        $this->runMake(['configs', 'tools'], directory: $configsDirectory);
+        new Filesystem()->dumpFile($configsDirectory . '/conf/phpunit.dist.xml', '<phpunit bootstrap="../tests/bootstrap.php"/>');
         $this->runMake(['configs', 'local'], directory: $configsDirectory);
 
         self::assertFileEquals(

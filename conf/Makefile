@@ -2477,6 +2477,9 @@ $(call _target,configs): #~~ writes the files this project is missing
 			?*.?*) shipped_template_name=""; tracked_template_name="$${config_name%.*}.dist.$${config_name##*.}";; \
 			*) shipped_template_name=""; tracked_template_name="$${config_name}.dist";; \
 		esac; \
+		project_template_path="$${config_path%/*}/$$tracked_template_name"; \
+		[ -z "$$tracked_template_name" ] || [ -r "$$template_path" ] || [ ! -r "$$project_template_path" ] \
+			|| template_path="$$project_template_path"; \
 		for directory in $(_TEMPLATE_DIRS); do \
 			[ -r "$$template_path" ] && break; \
 			for template_name in "$$shipped_template_name" "$$config_name.example" "$$tracked_template_name"; do \
@@ -2486,7 +2489,7 @@ $(call _target,configs): #~~ writes the files this project is missing
 			done; \
 		done; \
 		case "$$config_path" in */*) $(MKDIR) -p "$${config_path%/*}";; esac; \
-		if [ "$$template_path" = "$${config_path}.example" ]; then \
+		if [ "$$template_path" = "$${config_path}.example" ] || [ "$$template_path" = "$$project_template_path" ]; then \
 			$(CP) "$$template_path" "$$config_path" || exit $(BRNSHKR_CONFIG_ERROR_CODE); \
 		elif [ -r "$$template_path" ]; then \
 			$(call _write_for_layout,"$$template_path","$$config_path") || exit $(BRNSHKR_CONFIG_ERROR_CODE); \
