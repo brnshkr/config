@@ -287,6 +287,7 @@ final class DotenvTest extends TestCase
     {
         $resolved = $this->runMake(['help', 'resolve'], directory: self::DOTENV_DIRECTORY);
         $plain    = $this->runMake(['help'], directory: self::DOTENV_DIRECTORY);
+        $verbose  = $this->runMake(['help', 'resolve', 'v'], directory: self::DOTENV_DIRECTORY);
 
         $linked = $this->runMake(
             ['help', 'resolve'],
@@ -295,6 +296,7 @@ final class DotenvTest extends TestCase
         );
 
         self::assertMatchesRegularExpression('/DOTENV_FIXTURE_LAYER +\?= {2}\.\/\.env\.dev\.local +dev-local\n/', $resolved);
+        self::assertMatchesRegularExpression('/COLLISION_PREFIX +\?= {2}\.\/\.env +acme /', $verbose);
         self::assertStringNotContainsString('DOTENV_FIXTURE_LAYER', $plain);
 
         // eslint-disable-next-line no-control-regex, regexp/no-control-character -- Matching the escape sequences around a link is what this pattern is for

@@ -150,6 +150,17 @@ For a CI job per row, `make -s test-matrix-rows` prints the rows as a JSON list,
 
 Loaded the same way `symfony/dotenv` does: `.env`, `.env.local`, `.env.<APP_ENV>`, and `.env.<APP_ENV>.local`.
 Later files win, and a real environment variable beats all of them.
+They set Make variables too:
+
+```ini
+# ./.env
+
+COLLISION_PREFIX="acme"
+```
+
+Your `Makefile` above the `include` and `./.local/Makefile` beat them.
+They never set `CONFIG_DIR`, `LOCAL_DIR`, `CACHE_DIR`, `VENDOR`, `PACKAGE`, `VERSION`, or `DOTENV*`.
+
 Every `.env.<stage>` also gives you `<stage>-<target>`, so `make prod-check` runs `check` with `APP_ENV=prod`.
 With a stage and a service both named `worker`, `make worker-build` runs `build` in the stage
 and `make worker-worker-build` builds the service.

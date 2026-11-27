@@ -166,36 +166,6 @@ _DEFAULT_GOAL := $(.DEFAULT_GOAL)
 
 #---v config
 
-CONFIG ?= #~~ `local`/`dist` to pin the config, else the first found
-
-BRNSHKR_CONVENTIONS ?= $(if $(filter brnshkr @brnshkr,$(VENDOR)),1)#~~ whether the @brnshkr conventions go into `AGENTS.md`, on for the `brnshkr` vendor
-
-ARCHIVE_EXTRA_PATHS ?= $(if $(_HAS_SYMFONY),assets/ \
-	bin/console \
-	config/ \
-	importmap.php \
-	migrations/ \
-	public/ \
-	templates/ \
-	translations/)#~~ extra paths an archive ships, a trailing `/` for a directory
-
-FRESH_KEEP ?= /$(_LOCAL_DIR)/ \
-	*.local \
-	*.local.* \
-	/.idea/ \
-	/.vscode/ \
-	/.fleet/ \
-	/.zed/ \
-	/.history/ \
-	/.claude/ \
-	/.agents/ \
-	/.cursor/ \
-	/.aider* \
-	/.continue/ \
-	/.windsurf/#~~ patterns `fresh` keeps outside the dependency directories, unless `--all` is passed
-
-GIT_HOOKS ?= $(if $(_HAS_COMMITLINT),commit-msg=$(call _target,commitlint))#~~ git hooks this project installs, as `<hook>=<target>` pairs
-
 #---- directories
 
 CONFIG_DIR                ?= ./conf#~~ directory holding the project's own tool configs
@@ -230,22 +200,33 @@ $(foreach INCLUDE_DIRECTORY,$(_INCLUDE_DIRECTORIES), \
 
 _CONSUMER_MAKEFILES := $(filter-out $(_BRNSHKR_CONFIG_MAKEFILE),$(MAKEFILE_LIST))
 
-#---- targets
+_COMMA      := ,
+_HASH       := \#
+_OPEN_BRACE := {
+_QUOTE      := '
+_SPACE      := $(subst ,, )
 
-TARGET_PREFIX                ?= #~~ prefixes every target, so `brnshkr` gives `brnshkr-lint`
-_TARGET_PREFIX                = $(if $(TARGET_PREFIX),$(TARGET_PREFIX)$(if $(filter %- %.,$(TARGET_PREFIX)),,-))
-export BRNSHKR_TARGET_PREFIX  = $(_TARGET_PREFIX)
+define _NEWLINE
 
-COLLISION_PREFIX  ?= brnshkr#~~ namespace for a shared target whose name this project uses
-_COLLISION_PREFIX  = $(if $(COLLISION_PREFIX),$(COLLISION_PREFIX)$(if $(filter %- %.,$(COLLISION_PREFIX)),,-))
 
-TARGET_ALIASES ?= h=help \
-	$(if $(call _get_goal,check),c=check) \
-	$(if $(call _get_goal,test),t=test) \
-	$(if $(call _get_goal,fix),f=fix) \
-	$(if $(call _get_goal,group),g=group)#vv #~~ short names for targets, as `<alias>=<target>` pairs
+endef
 
-PHONY ?= 1#~~ targets marked `.PHONY`, `shared` ones only, or `0` none
+_FALSE := 0 false off no
+_TRUE  := 1 true on yes
+
+#**
+#* Whether a command is on `PATH`, or exists at the path it is given, looked up without starting a shell.
+#*
+#* parameters:
+#*   command: string
+#*
+#* returns: string
+#*
+define _is_on_path
+$(firstword $(wildcard $(if $(findstring /,$1),$1,$(addsuffix /$1,$(subst :, ,$(PATH))))))
+endef
+
+_IS_DETECTED_BY_PARENT := $(filter $(CURDIR),$(_BRNSHKR_DETECTED_IN))
 
 #---- package
 
@@ -273,7 +254,7 @@ endef
 
 _MANIFEST = $(eval _MANIFEST := $$(firstword $$(wildcard $$(CURDIR)/package.json $$(CURDIR)/composer.json)))$(_MANIFEST)
 
-_MANIFEST_FACTS = $(eval _MANIFEST_FACTS := $$(if $$(_MANIFEST),$$(shell $$(AWK) -v _MANIFEST='$$(_MANIFEST)' $$(call _quote_program,$$(_MANIFEST_AWK)) \
+_MANIFEST_FACTS = $(eval _MANIFEST_FACTS := $$(if $$(_MANIFEST),$$(shell $$(or $$(AWK),awk) -v _MANIFEST='$$(_MANIFEST)' $$(call _quote_program,$$(_MANIFEST_AWK)) \
 	$$(_MANIFEST) $$(filter-out $$(_MANIFEST),$$(wildcard $$(CURDIR)/composer.json))),vendor vendor/bin))$(_MANIFEST_FACTS)
 
 _MANIFEST_NAME = $(word 4,$(_MANIFEST_FACTS))
@@ -338,252 +319,10 @@ PACKAGE ?= $(or $(lastword $(subst /, ,$(_MANIFEST_NAME))),$(call _mask_control_
 VERSION ?= 0.0.0-dev#vv #~~ package version
 _LABEL   = $(VENDOR)$(if $(and $(VENDOR),$(PACKAGE)),/)$(PACKAGE)
 
-#---vvv tools
-
-#---- runtimes
-
-SHELL          := $(if $(filter-out default,$(origin SHELL)),$(SHELL),/bin/sh)#~~ shell the recipes run in
-PHP            ?= $(RUN) php#~~ command that runs `php`
-NODE           ?= node#~~ command that runs `node`
-DOCKER         ?= docker#~~ command that runs `docker`
-DOCKER_COMPOSE ?= $(DOCKER) compose#~~ command that runs `compose`
-
-#---- utilities
-
-AWK             ?= awk#~~ path to `awk` binary
-CAT             ?= cat#~~ path to `cat` binary
-CERTUTIL        ?= certutil#~~ path to NSS's `certutil` binary
-CERTUTIL_EXE    ?= certutil.exe#~~ path to Windows' `certutil.exe` binary
-CHMOD           ?= chmod#~~ path to `chmod` binary
-CMP             ?= cmp#~~ path to `cmp` binary
-CP              ?= cp#~~ path to `cp` binary
-CURL            ?= curl#~~ path to `curl` binary
-DATE            ?= date#~~ path to `date` binary
-ENV_BIN         ?= env#~~ path to `env` binary
-FIND            ?= find#~~ path to `find` binary
-GIT             ?= git#~~ path to `git` binary
-ID              ?= id#~~ path to `id` binary
-LESS_BIN        ?= less#~~ path to `less` binary
-LN              ?= ln#~~ path to `ln` binary
-LS              ?= ls#~~ path to `ls` binary
-MKDIR           ?= mkdir#~~ path to `mkdir` binary
-MKTEMP          ?= mktemp#~~ path to `mktemp` binary
-MV              ?= mv#~~ path to `mv` binary
-PS              ?= ps#~~ path to `ps` binary
-READLINK        ?= readlink#~~ path to `readlink` binary
-RM              := $(if $(filter-out default,$(origin RM)),$(RM),rm)#~~ path to `rm` binary
-SCRIPT          ?= script#~~ path to `script` binary
-SECURITY        ?= security#~~ path to macOS's `security` binary
-SLEEP           ?= sleep#~~ path to `sleep` binary
-SORT            ?= sort#~~ path to `sort` binary
-STTY            ?= stty#~~ path to `stty` binary
-SUDO            ?= sudo#~~ path to `sudo` binary
-TAR             ?= tar#~~ path to `tar` binary
-TPUT            ?= tput#~~ path to `tput` binary
-TR              ?= tr#~~ path to `tr` binary
-UPDATE_CA_CERTS ?= update-ca-certificates#~~ path to `update-ca-certificates` binary
-WSLPATH         ?= wslpath#~~ path to `wslpath` binary
-XARGS           ?= xargs#~~ path to `xargs` binary
-
-_COMMA      := ,
-_HASH       := \#
-_OPEN_BRACE := {
-_QUOTE      := '
-_SPACE      := $(subst ,, )
-
-#**
-#* Joins a list the way `Str::joinAsQuotedList()` and its JavaScript twin do, so the three read alike.
-#*
-#* parameters:
-#*   items: list<string>
-#*   type?: OneOf<conjunction | disjunction> = conjunction
-#*
-#* returns: string
-#*
-define _join_as_quoted_list
-$(if $(word 2,$1),$(subst $(_SPACE),$(_COMMA)$(_SPACE),$(foreach \
-	ITEM,$(filter-out $(lastword $1),$1),`$(ITEM)`))$(if $(word 3,$1),$(_COMMA)) $(if \
-	$(filter disjunction,$2),or,and) `$(lastword $1)`,$(if \
-	$1,`$1`))
-endef
-
-#---v container
-
-COMPOSE_FILE             ?= $(_DOTENV_COMPOSE_FILE)#~~ Compose files, colon-separated, instead of this project's
-APP_SERVICE              ?= php-app bun-app#~~ Compose services the tools run in, the first one the Compose files define, empty for this machine
-CLI_SERVICE              ?= cli#~~ Compose service the tools run in where the project defines none of `APP_SERVICE`
-APP_SERVICE_MODE         ?= exec#~~ `run` starts a throwaway container instead of entering one
-CONTAINER_KEYS           ?= #~~ more variables a target hands to its container tool, read from the environment
-ACTIONLINT_SERVICE       ?= actionlint#~~ Compose service `actionlint` runs in, where the project has one
-HADOLINT_SERVICE         ?= hadolint#~~ Compose service `hadolint` runs in, where the project has one
-NODE_SERVICE             ?= node#~~ Compose service `node` runs in, where the project has one, empty to run it on the host
-SEMGREP_SERVICE          ?= semgrep#~~ Compose service `semgrep` runs in, where the project has one
-SHELLCHECK_SERVICE       ?= shellcheck#~~ Compose service `shellcheck` runs in, where the project has one
-IS_IN_CONTAINER          ?= $(if $(wildcard $(_CONTAINER_MARKERS)),1)#~~ whether the tools already run in a container
-RUN                      ?= $(call run_in,$(_TOOL_SERVICE))#~~ command the tools run through, empty on this machine
-APP_DIR                  ?= $(or $(_SERVICE_DIRECTORY),$(CURDIR))#~~ where the tools see the sources, not `CURDIR` in a container
-HOST_UID                 ?= $(or $(word 1,$(_HOST_IDS)),1000)#vv #~~ user a container writes the bind mount as
-HOST_GID                 ?= $(or $(word 2,$(_HOST_IDS)),1000)#vv #~~ group a container writes the bind mount as
-HOST_APP_DIR             ?= $(CURDIR)#vv #~~ where this project sits on this machine, bound by Compose
-FORGE_NAMESPACE          ?= $(or $(_DOTENV_FORGE_NAMESPACE),docker.io/brnshkr)#vv #~~ where forge's images and Compose fragments are published
-FORGE_IMAGE_NAMESPACE    ?= $(or $(_DOTENV_FORGE_IMAGE_NAMESPACE),$(FORGE_NAMESPACE))#vv #~~ where forge's images are published
-FORGE_FRAGMENT_NAMESPACE ?= $(or $(_DOTENV_FORGE_FRAGMENT_NAMESPACE),$(FORGE_NAMESPACE))#vv #~~ where forge's Compose fragments are published
-
-_CONTAINER_MARKERS := /.dockerenv /run/.containerenv
-_HOST_IDS           = $(eval _HOST_IDS := $$(shell $(ID) -u 2>/dev/null; $(ID) -g 2>/dev/null))$(_HOST_IDS)
-
-_HOST_ENVIRONMENT = $(_DOTENV_DEFAULT_ENVIRONMENT) \
-	HOST_UID='$(HOST_UID)' \
-	HOST_GID='$(HOST_GID)' \
-	HOST_APP_DIR='$(HOST_APP_DIR)' \
-	FORGE_NAMESPACE='$(FORGE_NAMESPACE)' \
-	FORGE_IMAGE_NAMESPACE='$(FORGE_IMAGE_NAMESPACE)' \
-	FORGE_FRAGMENT_NAMESPACE='$(FORGE_FRAGMENT_NAMESPACE)'
-
-#**
-#* Whether a command is on `PATH`, or exists where it names a path, looked up without starting a shell.
-#*
-#* parameters:
-#*   command: string
-#*
-#* returns: string
-#*
-define _is_on_path
-$(firstword $(wildcard $(if $(findstring /,$1),$1,$(addsuffix /$1,$(subst :, ,$(PATH))))))
-endef
-
-_IS_DETECTED_BY_PARENT := $(filter $(CURDIR),$(_BRNSHKR_DETECTED_IN))
-
-_COMPOSE_CANDIDATES := compose.yaml \
-	compose.yml \
-	docker-compose.yaml \
-	docker-compose.yml
-
-_COMPOSE_CANDIDATE = $(firstword $(wildcard \
-	$(addprefix $(CURDIR)/,$(_COMPOSE_CANDIDATES)) \
-	$(addprefix $(CURDIR)/$(_CONFIG_DIR)/,$(_COMPOSE_CANDIDATES)) \
-	$(addprefix $(CURDIR)/$(_CONFIG_DIR)/docker/,$(_COMPOSE_CANDIDATES)) \
-	$(addprefix $(CURDIR)/docker/,$(_COMPOSE_CANDIDATES)) \
-))
-
-COMPOSE_FILES = $(or $(subst :, ,$(COMPOSE_FILE)),$(_COMPOSE_CANDIDATE))#~~ Compose files the container targets use
-
-_COMPOSE                    = $(DOCKER_COMPOSE) $(addprefix -f ,$(COMPOSE_FILES))
-_COMPOSE_PROJECT_CONTAINERS = --filter label=com.docker.compose.project.config_files=$(subst $(_SPACE),$(_COMMA),$(strip $(COMPOSE_FILES)))
-_COMPOSE_CONTAINERS         = --filter status=running $(_COMPOSE_PROJECT_CONTAINERS)
-_HAS_CONTAINER              = $(if $(IS_IN_CONTAINER),,$(if $(APP_SERVICE),$(if $(COMPOSE_FILES),$(_HAS_DOCKER))))
-_SERVE_FLAGS                = $(if $(_HAS_CONTAINER),--host 0.0.0.0 --no-open)
-
-define _SERVICE_AWK
-/^services:/ { in_services = 1; next }
-/^[^[:space:]]/ { in_services = 0 }
-in_services && /^  [^[:space:]]/ { service = $$1; sub(/:$$/, "", service); services = services " " service; listed_services[service] = 1 }
-in_services && /^    working_dir:/ { directory_by_service[service] = $$2; gsub(/["'"'"']/, "", directory_by_service[service]) }
-in_services && /^    image:/ { image_by_service[service] = $$2; gsub(/["'"'"']/, "", image_by_service[service]) }
-END { candidate_count = split(_SERVICE " " _FALLBACK_SERVICE, candidates, " "); for (index_ = 1; index_ <= candidate_count && tool_service == ""; index_ += 1) if (candidates[index_] in listed_services) tool_service = candidates[index_]; directory = directory_by_service[tool_service]; image = image_by_service[tool_service]; if (directory != "") print tool_service, directory, (image == "" ? "-" : image) services }
-endef
-
-_CONTAINER_KEYS := ACTIONLINT_SERVICE \
-	APP_DIR \
-	APP_SERVICE \
-	APP_SERVICE_MODE \
-	CLI_SERVICE \
-	COMPOSE_FILE \
-	CONTAINER_KEYS \
-	DOCKER \
-	DOCKER_COMPOSE \
-	HADOLINT_SERVICE \
-	IS_IN_CONTAINER \
-	NODE_SERVICE \
-	RUN \
-	SEMGREP_SERVICE \
-	SHELLCHECK_SERVICE
-
-_TERMINAL_KEYS := BRNSHKR_CACHE_DIR \
-	BRNSHKR_CONFIG_DIR \
-	BRNSHKR_DEBUG \
-	BRNSHKR_LOCAL_DIR \
-	BRNSHKR_TARGET_PREFIX \
-	CI \
-	CLICOLOR \
-	CLICOLOR_FORCE \
-	COLUMNS \
-	DO_NOT_TRACK \
-	EDITOR_URL \
-	FORCE_COLOR \
-	NO_COLOR \
-	TERM
-
-_COMMAND_LINE_KEYS       = $(foreach VARIABLE,$(.VARIABLES),$(if $(filter command line,$(origin $(VARIABLE))),$(VARIABLE)))
-_NON_EMPTY_TERMINAL_KEYS = $(foreach KEY,$(_TERMINAL_KEYS),$(if $(call _forwarded_value,$(KEY)),$(KEY)))
-_FORWARDED_KEYS          = $(filter-out $(_CONTAINER_KEYS) $(_DOTENV_KEYS),$(sort $(_NON_EMPTY_TERMINAL_KEYS) $(call _get_variable_names,$(CONTAINER_KEYS) $(filter-out _%,$(_COMMAND_LINE_KEYS)))))
-_DECLARED_KEYS           = $(filter-out $(_CONTAINER_KEYS),$(_DOTENV_KEYS))
-
-#--- output
-
-define _NEWLINE
-
-
-endef
-
-_UNQUOTABLE_CHARACTERS := ' " $$ ` \ %
-
-_UNQUOTABLE_NAME := $(or $(if $(word 2,$(CURDIR))$(findstring $(_NEWLINE),$(CURDIR)),$(CURDIR)),$(firstword $(foreach \
-	NAME,$(CURDIR) $(VENDOR) $(PACKAGE),$(if $(strip $(foreach \
-	CHARACTER,$(_UNQUOTABLE_CHARACTERS),$(findstring $(CHARACTER),$(NAME)))),$(NAME)))))
-
-ifneq ($(_UNQUOTABLE_NAME),)
-$(error [$(_LABEL)] Unquotable character in `$(call _mask_control_characters,$(_UNQUOTABLE_NAME),$(_CONTROL_CHARACTERS))`. Rename it)
-endif
-
-ifneq ($(filter . ..,$(VENDOR) $(PACKAGE)),)
-$(error [$(_LABEL)] `$(_LABEL)` is no package name. Set `VENDOR` and `PACKAGE`)
-endif
-
-ifneq ($(_DOLLAR_VARIABLES),)
-$(error [$(_LABEL)] Unexpected `$$` in `$(firstword $(_DOLLAR_VARIABLES))`. Write it as `$$$$`)
-endif
-
-ifneq ($(_BACKTICK_VARIABLES),)
-$(error [$(_LABEL)] Unexpected backtick in `$(firstword $(_BACKTICK_VARIABLES))`)
-endif
-
-DEBUG               ?= #~~ whether each command is echoed
-unexport DEBUG       # NOTICE: The `debug` package reads this from the environment
-DEBUG_PREFIX        ?= $(_ANNOUNCE)$(if $(or $(_IS_DEBUG),$(_IS_TRACE)),,@)#vvv #~~ prefix for a command
-_IS_DEBUG            = $(filter-out $(_FALSE),$(DEBUG))
-export BRNSHKR_DEBUG = $(if $(_IS_DEBUG),1)
-
-TRACE        ?= #~~ whether every recipe line is echoed
-TRACE_PREFIX ?= $(if $(_IS_TRACE),,@)$(_ANNOUNCE_IN_SHELL)#vvv #~~ prefix for a line only `TRACE` echoes
-_IS_TRACE     = $(filter-out $(_FALSE),$(TRACE))
-
-ANNOUNCEMENT       ?= Running `%s`#v #~~ message before each target a verb runs, `%s` the target
-_ANNOUNCED_GOAL     = $(_GOAL)
-_IS_UNANNOUNCED     = $(and $(_IS_ANNOUNCING),$(ANNOUNCEMENT),$(filter-out _% %-group $(_ANNOUNCED),$(_ANNOUNCED_GOAL)))
-_ANNOUNCE           = $(if $(_IS_UNANNOUNCED),$(eval _ANNOUNCED += $(_ANNOUNCED_GOAL))$(shell $(_ANNOUNCEMENT_LOG)))
-_ANNOUNCE_IN_SHELL  = $(if $(_IS_UNANNOUNCED),$(eval _ANNOUNCED += $(_ANNOUNCED_GOAL))$(_ANNOUNCEMENT_LOG);)
-_ANNOUNCEMENT_LOG   = $(call log,$(ANNOUNCEMENT),$(COLOR_NOTICE),$(call _quoted,$(_ANNOUNCED_GOAL)))
-
-_FALSE := 0 false off no
-_TRUE  := 1 true on yes
-_IS_CI  = $(filter-out $(_FALSE),$(CI))
-
-_MAKE_FLAGS  = $(if $(or $(_IS_DEBUG),$(_IS_TRACE)),--no-print-directory,-s) _IS_ANNOUNCING=
-_VERB_FLAGS  = $(_MAKE_FLAGS) $(_INHERITED_FLAGS) $(if $(_IS_PARALLEL),$(if $(filter 3.%,$(MAKE_VERSION)),,--output-sync=recurse) $(if $(_IS_NO_COLOR),,FORCE_COLOR=1)) --keep-going _IS_ANNOUNCING=1
-_IS_PARALLEL = $(filter-out -j1,$(filter -j%,$(MAKEFLAGS)))
-
-_UNEXPORTED_VARIABLES = COMPOSER DEBUG ESLINT_FLAGS VITEST
-
-_INHERITED_FLAGS = $(foreach VARIABLE,$(_UNEXPORTED_VARIABLES), \
-	$(if $(filter environment,$(origin $(VARIABLE))),$(VARIABLE)=$(call _quoted,$($(VARIABLE)))))
-
-BRNSHKR_CONFIG_ERROR_CODE ?= 69#vvv #~~ the error code for custom errors thrown by this Makefile
-
-#---v dotenv
+#---- dotenv
 
 DOTENV             ?= 1#~~ base path of the environment files, `1` for `.env`, `0` none
-DOTENV_ENV_KEY     ?= APP_ENV#~~ variable naming the current environment
+DOTENV_ENV_KEY     ?= APP_ENV#~~ variable holding the current environment
 DOTENV_DEFAULT_ENV ?= dev#~~ environment assumed when the variable is unset
 DOTENV_TEST_ENVS   ?= test#~~ environments that skip the `.env.local` file
 _DOTENV_BASE       := $(if $(filter-out $(_FALSE),$(DOTENV)),$(CURDIR)/$(or $(filter-out $(_TRUE),$(DOTENV)),.env))
@@ -593,7 +332,7 @@ _DOTENV_SEPARATOR  := @@brnshkr-dotenv-newline@@
 _CONFIG_STAGES      = $(sort $(DOTENV_STAGES) $(DOTENV_DEFAULT_ENV))
 
 _DOTENV_REFUSED_STAGES := $(if $(and $(_DOTENV_BASE),$(wildcard $(_DOTENV_BASE).*)),$(shell for file in '$(patsubst $(CURDIR)/%,%,$(_DOTENV_BASE))'.*; do \
-	case "$${file$(_HASH)$(_HASH)*/}" in (*[!A-Za-z0-9._-]*) [ ! -e "$$file" ] || printf '%s ' "$$file" | $(TR) '[:cntrl:]' '?';; esac; \
+	case "$${file$(_HASH)$(_HASH)*/}" in (*[!A-Za-z0-9._-]*) [ ! -e "$$file" ] || printf '%s ' "$$file" | $(or $(TR),tr) '[:cntrl:]' '?';; esac; \
 done))
 
 ifneq ($(_DOTENV_REFUSED_STAGES),)
@@ -905,8 +644,6 @@ BEGIN {
 		exit
 	}
 	printf "_DOTENV_STAGE := %s%s", escape_for_make(environment), _SEPARATOR
-	lookup_count = split(_LOOKUP_KEYS, lookup_keys, " ")
-	for (name_index = 1; name_index <= lookup_count; name_index += 1) if ((lookup_keys[name_index] in order_index) && (lookup_keys[name_index] in is_loaded)) printf "_DOTENV_LOOKUP_%s := %s%s", lookup_keys[name_index], escape_for_make(value_by_name[lookup_keys[name_index]]), _SEPARATOR
 	for (name_index = 1; name_index <= order_count; name_index += 1) if (order[name_index] in is_loaded || order[name_index] == _ENV_KEY) environment_text = environment_text order[name_index] "=" quote_for_shell(value_by_name[order[name_index]]) " "
 	gsub(/\n/, " ", environment_text)
 	printf "_DOTENV_ENVIRONMENT := %s%s", escape_for_make(environment_text), _SEPARATOR
@@ -942,20 +679,285 @@ _DOTENV_AWK_FLAGS = -v _BASE='$(_DOTENV_BASE)' \
 	-v _SEPARATOR='$(_DOTENV_SEPARATOR)'
 
 _DOTENV_OUTPUT := $(if $(wildcard $(_DOTENV_BASE) $(_DOTENV_BASE).dist $(_DOTENV_DUMP)),$(shell \
-	$(AWK) $(_DOTENV_AWK_FLAGS) -v _LOOKUP_KEYS='COMPOSE_FILE FORGE_NAMESPACE FORGE_IMAGE_NAMESPACE FORGE_FRAGMENT_NAMESPACE' $(call _quote_program,$(_DOTENV_AWK))))
+	$(or $(AWK),awk) $(_DOTENV_AWK_FLAGS) $(call _quote_program,$(_DOTENV_AWK))))
 
 $(eval $(subst $(_DOTENV_SEPARATOR),$(_NEWLINE),$(_DOTENV_OUTPUT)))
 
-_DOTENV_COMPOSE_FILE             := $(if $(filter file,$(origin COMPOSE_FILE)),$(_DOTENV_LOOKUP_COMPOSE_FILE))
-_DOTENV_FORGE_NAMESPACE          := $(if $(filter file,$(origin FORGE_NAMESPACE)),$(_DOTENV_LOOKUP_FORGE_NAMESPACE))
-_DOTENV_FORGE_IMAGE_NAMESPACE    := $(if $(filter file,$(origin FORGE_IMAGE_NAMESPACE)),$(_DOTENV_LOOKUP_FORGE_IMAGE_NAMESPACE))
-_DOTENV_FORGE_FRAGMENT_NAMESPACE := $(if $(filter file,$(origin FORGE_FRAGMENT_NAMESPACE)),$(_DOTENV_LOOKUP_FORGE_FRAGMENT_NAMESPACE))
+_DOTENV_FILE_KEYS := $(if $(_IS_DETECTED_BY_PARENT),$(_DOTENV_FILE_KEYS))
+
+$(eval $(value _DOTENV_ASSIGNMENTS))
+
+export _DOTENV_FILE_KEYS
+
+#---- targets
+
+TARGET_PREFIX                ?= #~~ prefixes every target, so `brnshkr` gives `brnshkr-lint`
+_TARGET_PREFIX                = $(if $(TARGET_PREFIX),$(TARGET_PREFIX)$(if $(filter %- %.,$(TARGET_PREFIX)),,-))
+export BRNSHKR_TARGET_PREFIX  = $(_TARGET_PREFIX)
+
+COLLISION_PREFIX  ?= brnshkr#~~ namespace for a shared target whose name this project uses
+_COLLISION_PREFIX  = $(if $(COLLISION_PREFIX),$(COLLISION_PREFIX)$(if $(filter %- %.,$(COLLISION_PREFIX)),,-))
+
+TARGET_ALIASES ?= h=help \
+	$(if $(call _get_goal,check),c=check) \
+	$(if $(call _get_goal,test),t=test) \
+	$(if $(call _get_goal,fix),f=fix) \
+	$(if $(call _get_goal,group),g=group)#vv #~~ short names for targets, as `<alias>=<target>` pairs
+
+PHONY ?= 1#~~ targets marked `.PHONY`, `shared` ones only, or `0` none
+
+#---v config
+
+CONFIG ?= #~~ `local`/`dist` to pin the config, else the first found
+
+BRNSHKR_CONVENTIONS ?= $(if $(filter brnshkr @brnshkr,$(VENDOR)),1)#~~ whether the @brnshkr conventions go into `AGENTS.md`, on for the `brnshkr` vendor
+
+ARCHIVE_EXTRA_PATHS ?= $(if $(_HAS_SYMFONY),assets/ \
+	bin/console \
+	config/ \
+	importmap.php \
+	migrations/ \
+	public/ \
+	templates/ \
+	translations/)#~~ extra paths an archive ships, a trailing `/` for a directory
+
+FRESH_KEEP ?= /$(_LOCAL_DIR)/ \
+	*.local \
+	*.local.* \
+	/.idea/ \
+	/.vscode/ \
+	/.fleet/ \
+	/.zed/ \
+	/.history/ \
+	/.claude/ \
+	/.agents/ \
+	/.cursor/ \
+	/.aider* \
+	/.continue/ \
+	/.windsurf/#~~ patterns `fresh` keeps outside the dependency directories, unless `--all` is passed
+
+GIT_HOOKS ?= $(if $(_HAS_COMMITLINT),commit-msg=$(call _target,commitlint))#~~ git hooks this project installs, as `<hook>=<target>` pairs
+
+#---vvv tools
+
+#---- runtimes
+
+SHELL          := $(if $(filter-out default,$(origin SHELL)),$(SHELL),/bin/sh)#~~ shell the recipes run in
+PHP            ?= $(RUN) php#~~ command that runs `php`
+NODE           ?= node#~~ command that runs `node`
+DOCKER         ?= docker#~~ command that runs `docker`
+DOCKER_COMPOSE ?= $(DOCKER) compose#~~ command that runs `compose`
+
+#---- utilities
+
+AWK             ?= awk#~~ path to `awk` binary
+CAT             ?= cat#~~ path to `cat` binary
+CERTUTIL        ?= certutil#~~ path to NSS's `certutil` binary
+CERTUTIL_EXE    ?= certutil.exe#~~ path to Windows' `certutil.exe` binary
+CHMOD           ?= chmod#~~ path to `chmod` binary
+CMP             ?= cmp#~~ path to `cmp` binary
+CP              ?= cp#~~ path to `cp` binary
+CURL            ?= curl#~~ path to `curl` binary
+DATE            ?= date#~~ path to `date` binary
+ENV_BIN         ?= env#~~ path to `env` binary
+FIND            ?= find#~~ path to `find` binary
+GIT             ?= git#~~ path to `git` binary
+ID              ?= id#~~ path to `id` binary
+LESS_BIN        ?= less#~~ path to `less` binary
+LN              ?= ln#~~ path to `ln` binary
+LS              ?= ls#~~ path to `ls` binary
+MKDIR           ?= mkdir#~~ path to `mkdir` binary
+MKTEMP          ?= mktemp#~~ path to `mktemp` binary
+MV              ?= mv#~~ path to `mv` binary
+PS              ?= ps#~~ path to `ps` binary
+READLINK        ?= readlink#~~ path to `readlink` binary
+RM              := $(if $(filter-out default,$(origin RM)),$(RM),rm)#~~ path to `rm` binary
+SCRIPT          ?= script#~~ path to `script` binary
+SECURITY        ?= security#~~ path to macOS's `security` binary
+SLEEP           ?= sleep#~~ path to `sleep` binary
+SORT            ?= sort#~~ path to `sort` binary
+STTY            ?= stty#~~ path to `stty` binary
+SUDO            ?= sudo#~~ path to `sudo` binary
+TAR             ?= tar#~~ path to `tar` binary
+TPUT            ?= tput#~~ path to `tput` binary
+TR              ?= tr#~~ path to `tr` binary
+UPDATE_CA_CERTS ?= update-ca-certificates#~~ path to `update-ca-certificates` binary
+WSLPATH         ?= wslpath#~~ path to `wslpath` binary
+XARGS           ?= xargs#~~ path to `xargs` binary
+
+#**
+#* Joins a list the way `Str::joinAsQuotedList()` and its JavaScript twin do, so the three read alike.
+#*
+#* parameters:
+#*   items: list<string>
+#*   type?: OneOf<conjunction | disjunction> = conjunction
+#*
+#* returns: string
+#*
+define _join_as_quoted_list
+$(if $(word 2,$1),$(subst $(_SPACE),$(_COMMA)$(_SPACE),$(foreach \
+	ITEM,$(filter-out $(lastword $1),$1),`$(ITEM)`))$(if $(word 3,$1),$(_COMMA)) $(if \
+	$(filter disjunction,$2),or,and) `$(lastword $1)`,$(if \
+	$1,`$1`))
+endef
+
+#---v container
+
+COMPOSE_FILE             ?= #~~ Compose files, colon-separated, instead of this project's
+APP_SERVICE              ?= php-app bun-app#~~ Compose services the tools run in, the first one the Compose files define, empty for this machine
+CLI_SERVICE              ?= cli#~~ Compose service the tools run in where the project defines none of `APP_SERVICE`
+APP_SERVICE_MODE         ?= exec#~~ `run` starts a throwaway container instead of entering one
+CONTAINER_KEYS           ?= #~~ more variables a target hands to its container tool, read from the environment
+ACTIONLINT_SERVICE       ?= actionlint#~~ Compose service `actionlint` runs in, where the project has one
+HADOLINT_SERVICE         ?= hadolint#~~ Compose service `hadolint` runs in, where the project has one
+NODE_SERVICE             ?= node#~~ Compose service `node` runs in, where the project has one, empty to run it on the host
+SEMGREP_SERVICE          ?= semgrep#~~ Compose service `semgrep` runs in, where the project has one
+SHELLCHECK_SERVICE       ?= shellcheck#~~ Compose service `shellcheck` runs in, where the project has one
+IS_IN_CONTAINER          ?= $(if $(wildcard $(_CONTAINER_MARKERS)),1)#~~ whether the tools already run in a container
+RUN                      ?= $(call run_in,$(_TOOL_SERVICE))#~~ command the tools run through, empty on this machine
+APP_DIR                  ?= $(or $(_SERVICE_DIRECTORY),$(CURDIR))#~~ where the tools see the sources, not `CURDIR` in a container
+HOST_UID                 ?= $(or $(word 1,$(_HOST_IDS)),1000)#vv #~~ user a container writes the bind mount as
+HOST_GID                 ?= $(or $(word 2,$(_HOST_IDS)),1000)#vv #~~ group a container writes the bind mount as
+HOST_APP_DIR             ?= $(CURDIR)#vv #~~ where this project sits on this machine, bound by Compose
+FORGE_NAMESPACE          ?= docker.io/brnshkr#vv #~~ where forge's images and Compose fragments are published
+FORGE_IMAGE_NAMESPACE    ?= $(FORGE_NAMESPACE)#vv #~~ where forge's images are published
+FORGE_FRAGMENT_NAMESPACE ?= $(FORGE_NAMESPACE)#vv #~~ where forge's Compose fragments are published
+
+_CONTAINER_MARKERS := /.dockerenv /run/.containerenv
+_HOST_IDS           = $(eval _HOST_IDS := $$(shell $(ID) -u 2>/dev/null; $(ID) -g 2>/dev/null))$(_HOST_IDS)
+
+_HOST_ENVIRONMENT = $(_DOTENV_DEFAULT_ENVIRONMENT) \
+	HOST_UID='$(HOST_UID)' \
+	HOST_GID='$(HOST_GID)' \
+	HOST_APP_DIR='$(HOST_APP_DIR)' \
+	FORGE_NAMESPACE='$(FORGE_NAMESPACE)' \
+	FORGE_IMAGE_NAMESPACE='$(FORGE_IMAGE_NAMESPACE)' \
+	FORGE_FRAGMENT_NAMESPACE='$(FORGE_FRAGMENT_NAMESPACE)'
+
+_COMPOSE_CANDIDATES := compose.yaml \
+	compose.yml \
+	docker-compose.yaml \
+	docker-compose.yml
+
+_COMPOSE_CANDIDATE = $(firstword $(wildcard \
+	$(addprefix $(CURDIR)/,$(_COMPOSE_CANDIDATES)) \
+	$(addprefix $(CURDIR)/$(_CONFIG_DIR)/,$(_COMPOSE_CANDIDATES)) \
+	$(addprefix $(CURDIR)/$(_CONFIG_DIR)/docker/,$(_COMPOSE_CANDIDATES)) \
+	$(addprefix $(CURDIR)/docker/,$(_COMPOSE_CANDIDATES)) \
+))
+
+COMPOSE_FILES = $(or $(subst :, ,$(COMPOSE_FILE)),$(_COMPOSE_CANDIDATE))#~~ Compose files the container targets use
+
+_COMPOSE                    = $(DOCKER_COMPOSE) $(addprefix -f ,$(COMPOSE_FILES))
+_COMPOSE_PROJECT_CONTAINERS = --filter label=com.docker.compose.project.config_files=$(subst $(_SPACE),$(_COMMA),$(strip $(COMPOSE_FILES)))
+_COMPOSE_CONTAINERS         = --filter status=running $(_COMPOSE_PROJECT_CONTAINERS)
+_HAS_CONTAINER              = $(if $(IS_IN_CONTAINER),,$(if $(APP_SERVICE),$(if $(COMPOSE_FILES),$(_HAS_DOCKER))))
+_SERVE_FLAGS                = $(if $(_HAS_CONTAINER),--host 0.0.0.0 --no-open)
+
+define _SERVICE_AWK
+/^services:/ { in_services = 1; next }
+/^[^[:space:]]/ { in_services = 0 }
+in_services && /^  [^[:space:]]/ { service = $$1; sub(/:$$/, "", service); services = services " " service; listed_services[service] = 1 }
+in_services && /^    working_dir:/ { directory_by_service[service] = $$2; gsub(/["'"'"']/, "", directory_by_service[service]) }
+in_services && /^    image:/ { image_by_service[service] = $$2; gsub(/["'"'"']/, "", image_by_service[service]) }
+END { candidate_count = split(_SERVICE " " _FALLBACK_SERVICE, candidates, " "); for (index_ = 1; index_ <= candidate_count && tool_service == ""; index_ += 1) if (candidates[index_] in listed_services) tool_service = candidates[index_]; directory = directory_by_service[tool_service]; image = image_by_service[tool_service]; if (directory != "") print tool_service, directory, (image == "" ? "-" : image) services }
+endef
+
+_CONTAINER_KEYS := ACTIONLINT_SERVICE \
+	APP_DIR \
+	APP_SERVICE \
+	APP_SERVICE_MODE \
+	CLI_SERVICE \
+	COMPOSE_FILE \
+	CONTAINER_KEYS \
+	DOCKER \
+	DOCKER_COMPOSE \
+	HADOLINT_SERVICE \
+	IS_IN_CONTAINER \
+	NODE_SERVICE \
+	RUN \
+	SEMGREP_SERVICE \
+	SHELLCHECK_SERVICE
+
+_TERMINAL_KEYS := BRNSHKR_CACHE_DIR \
+	BRNSHKR_CONFIG_DIR \
+	BRNSHKR_DEBUG \
+	BRNSHKR_LOCAL_DIR \
+	BRNSHKR_TARGET_PREFIX \
+	CI \
+	CLICOLOR \
+	CLICOLOR_FORCE \
+	COLUMNS \
+	DO_NOT_TRACK \
+	EDITOR_URL \
+	FORCE_COLOR \
+	NO_COLOR \
+	TERM
+
+_COMMAND_LINE_KEYS       = $(foreach VARIABLE,$(.VARIABLES),$(if $(filter command line,$(origin $(VARIABLE))),$(VARIABLE)))
+_NON_EMPTY_TERMINAL_KEYS = $(foreach KEY,$(_TERMINAL_KEYS),$(if $(call _forwarded_value,$(KEY)),$(KEY)))
+_FORWARDED_KEYS          = $(filter-out $(_CONTAINER_KEYS) $(_DOTENV_KEYS),$(sort $(_NON_EMPTY_TERMINAL_KEYS) $(call _get_variable_names,$(CONTAINER_KEYS) $(filter-out _%,$(_COMMAND_LINE_KEYS)))))
+_DECLARED_KEYS           = $(filter-out $(_CONTAINER_KEYS),$(_DOTENV_KEYS))
+
+#--- output
+
+_UNQUOTABLE_CHARACTERS := ' " $$ ` \ %
+
+_UNQUOTABLE_NAME := $(or $(if $(word 2,$(CURDIR))$(findstring $(_NEWLINE),$(CURDIR)),$(CURDIR)),$(firstword $(foreach \
+	NAME,$(CURDIR) $(VENDOR) $(PACKAGE),$(if $(strip $(foreach \
+	CHARACTER,$(_UNQUOTABLE_CHARACTERS),$(findstring $(CHARACTER),$(NAME)))),$(NAME)))))
+
+ifneq ($(_UNQUOTABLE_NAME),)
+$(error [$(_LABEL)] Unquotable character in `$(call _mask_control_characters,$(_UNQUOTABLE_NAME),$(_CONTROL_CHARACTERS))`. Rename it)
+endif
+
+ifneq ($(filter . ..,$(VENDOR) $(PACKAGE)),)
+$(error [$(_LABEL)] `$(_LABEL)` is no package name. Set `VENDOR` and `PACKAGE`)
+endif
+
+ifneq ($(_DOLLAR_VARIABLES),)
+$(error [$(_LABEL)] Unexpected `$$` in `$(firstword $(_DOLLAR_VARIABLES))`. Write it as `$$$$`)
+endif
+
+ifneq ($(_BACKTICK_VARIABLES),)
+$(error [$(_LABEL)] Unexpected backtick in `$(firstword $(_BACKTICK_VARIABLES))`)
+endif
+
+DEBUG               ?= #~~ whether each command is echoed
+unexport DEBUG       # NOTICE: The `debug` package reads this from the environment
+DEBUG_PREFIX        ?= $(_ANNOUNCE)$(if $(or $(_IS_DEBUG),$(_IS_TRACE)),,@)#vvv #~~ prefix for a command
+_IS_DEBUG            = $(filter-out $(_FALSE),$(DEBUG))
+export BRNSHKR_DEBUG = $(if $(_IS_DEBUG),1)
+
+TRACE        ?= #~~ whether every recipe line is echoed
+TRACE_PREFIX ?= $(if $(_IS_TRACE),,@)$(_ANNOUNCE_IN_SHELL)#vvv #~~ prefix for a line only `TRACE` echoes
+_IS_TRACE     = $(filter-out $(_FALSE),$(TRACE))
+
+ANNOUNCEMENT       ?= Running `%s`#v #~~ message before each target a verb runs, `%s` the target
+_ANNOUNCED_GOAL     = $(_GOAL)
+_IS_UNANNOUNCED     = $(and $(_IS_ANNOUNCING),$(ANNOUNCEMENT),$(filter-out _% %-group $(_ANNOUNCED),$(_ANNOUNCED_GOAL)))
+_ANNOUNCE           = $(if $(_IS_UNANNOUNCED),$(eval _ANNOUNCED += $(_ANNOUNCED_GOAL))$(shell $(_ANNOUNCEMENT_LOG)))
+_ANNOUNCE_IN_SHELL  = $(if $(_IS_UNANNOUNCED),$(eval _ANNOUNCED += $(_ANNOUNCED_GOAL))$(_ANNOUNCEMENT_LOG);)
+_ANNOUNCEMENT_LOG   = $(call log,$(ANNOUNCEMENT),$(COLOR_NOTICE),$(call _quoted,$(_ANNOUNCED_GOAL)))
+
+_IS_CI  = $(filter-out $(_FALSE),$(CI))
+
+_MAKE_FLAGS  = $(if $(or $(_IS_DEBUG),$(_IS_TRACE)),--no-print-directory,-s) _IS_ANNOUNCING=
+_VERB_FLAGS  = $(_MAKE_FLAGS) $(_INHERITED_FLAGS) $(if $(_IS_PARALLEL),$(if $(filter 3.%,$(MAKE_VERSION)),,--output-sync=recurse) $(if $(_IS_NO_COLOR),,FORCE_COLOR=1)) --keep-going _IS_ANNOUNCING=1
+_IS_PARALLEL = $(filter-out -j1,$(filter -j%,$(MAKEFLAGS)))
+
+_UNEXPORTED_VARIABLES = COMPOSER DEBUG ESLINT_FLAGS VITEST
+
+_INHERITED_FLAGS = $(foreach VARIABLE,$(_UNEXPORTED_VARIABLES), \
+	$(if $(filter environment,$(origin $(VARIABLE))),$(VARIABLE)=$(call _quoted,$($(VARIABLE)))))
+
+BRNSHKR_CONFIG_ERROR_CODE ?= 69#vvv #~~ the error code for custom errors thrown by this Makefile
 
 _HAS_DOCKER := $(if $(_IS_DETECTED_BY_PARENT),$(_HAS_DOCKER),$(if $(COMPOSE_FILES),$(call _is_on_path,$(firstword $(DOCKER)))))
 
 _DOTENV_DEFAULT_ENVIRONMENT := $(if $(and $(_HAS_CONTAINER),$(if $(_IS_DETECTED_BY_PARENT),,1),$(wildcard $(_DOTENV_BASE) $(_DOTENV_BASE).dist $(_DOTENV_DUMP))),$(if \
 	$(filter $(DOTENV_DEFAULT_ENV),$(_DOTENV_STAGE)),$(_DOTENV_ENVIRONMENT), \
-	$(shell $(AWK) $(_DOTENV_AWK_FLAGS) -v _ENV_VALUE='$(DOTENV_DEFAULT_ENV)' -v _ENVIRONMENT=1 $(call _quote_program,$(_DOTENV_AWK)))))
+	$(shell $(_DOTENV_RESET)$(AWK) $(_DOTENV_AWK_FLAGS) -v _ENV_VALUE='$(DOTENV_DEFAULT_ENV)' -v _ENVIRONMENT=1 $(call _quote_program,$(_DOTENV_AWK)))))
 
 ifneq ($(_HAS_CONTAINER),) # container
 
@@ -968,7 +970,7 @@ export FORGE_IMAGE_NAMESPACE
 export FORGE_FRAGMENT_NAMESPACE
 
 _SERVICE_CONFIG := $(if $(_IS_DETECTED_BY_PARENT),$(_TOOL_SERVICE) $(_SERVICE_DIRECTORY) $(_SERVICE_IMAGE) $(_COMPOSE_SERVICES),$(shell \
-	$(_HOST_ENVIRONMENT) $(_COMPOSE) --profile '*' config 2>/dev/null \
+	$(_DOTENV_RESET)$(_HOST_ENVIRONMENT) $(_COMPOSE) --profile '*' config 2>/dev/null \
 	| $(AWK) -v _SERVICE='$(APP_SERVICE)' -v _FALLBACK_SERVICE='$(CLI_SERVICE)' $(call _quote_program,$(_SERVICE_AWK))))
 
 _TOOL_SERVICE      := $(word 1,$(_SERVICE_CONFIG))
@@ -978,7 +980,7 @@ _COMPOSE_SERVICES  := $(wordlist 4,$(words $(_SERVICE_CONFIG)),$(_SERVICE_CONFIG
 _SERVICE_TAG       := $(lastword $(subst :, ,$(firstword $(subst @, ,$(_SERVICE_IMAGE)))))
 
 ifeq ($(_SERVICE_DIRECTORY),)
-_COMPOSE_REFUSAL := $(shell $(_HOST_ENVIRONMENT) $(_COMPOSE) --profile '*' config --quiet 2>&1 >/dev/null \
+_COMPOSE_REFUSAL := $(shell $(_DOTENV_RESET)$(_HOST_ENVIRONMENT) $(_COMPOSE) --profile '*' config --quiet 2>&1 >/dev/null \
 	| $(AWK) '/ level=warning / || !NF { next } { sub(/^error while interpolating [^:]*: /, ""); sub(/\.$$/, ""); print; exit }')
 
 ifneq ($(_COMPOSE_REFUSAL),)
@@ -3024,12 +3026,6 @@ SEMVER_PRERELEASE        ?= $(SEMVER_PRERELEASE_PART)(\.$(SEMVER_PRERELEASE_PART
 SEMVER_PRERELEASE_STRICT ?= (alpha|beta|rc)(\.(0|[1-9][0-9]*))?#~~ the narrower one npm and Composer share, spelled npm's way
 SEMVER_BUILD             ?= [0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*#~~ build metadata, which neither registry publishes
 SEMVER_REGEX             ?= $(SEMVER_NUMBER)\.$(SEMVER_NUMBER)\.$(SEMVER_NUMBER)(-$(SEMVER_PRERELEASE))?(\+$(SEMVER_BUILD))?#~~ the semver grammar, as a POSIX extended regular expression
-
-_DOTENV_FILE_KEYS := $(if $(_IS_DETECTED_BY_PARENT),$(_DOTENV_FILE_KEYS))
-
-$(eval $(value _DOTENV_ASSIGNMENTS))
-
-export _DOTENV_FILE_KEYS
 
 ifeq ($(COMPOSE_FILE),)
 unexport COMPOSE_FILE
