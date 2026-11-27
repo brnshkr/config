@@ -394,6 +394,26 @@ final class ComposerJson
     }
 
     /**
+     * @return list<non-empty-string>
+     *
+     * @throws RuntimeException
+     */
+    public function getPhpStanIncludes(): array
+    {
+        return $this->readExtraStrings('phpstan', 'includes');
+    }
+
+    /**
+     * @return list<non-empty-string>
+     *
+     * @throws RuntimeException
+     */
+    public function getIgnoredPhpStanExtensions(): array
+    {
+        return $this->readExtraStrings('phpstan/extension-installer', 'ignore');
+    }
+
+    /**
      * @return ?non-empty-string
      *
      * @throws RuntimeException
@@ -738,6 +758,20 @@ final class ComposerJson
             static fn (array $package): mixed => $package['name'] ?? null,
             $this->readInstalledPackages(),
         ));
+    }
+
+    /**
+     * @return list<non-empty-string>
+     *
+     * @throws RuntimeException
+     */
+    private function readExtraStrings(string $section, string $key): array
+    {
+        $settings = $this->getExtra()[$section] ?? null;
+
+        return is_array($settings) && is_array($settings[$key] ?? null)
+            ? self::toNonEmptyStrings($settings[$key])
+            : [];
     }
 
     /**

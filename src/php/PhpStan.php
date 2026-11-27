@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace Brnshkr\Config;
 
+use Brnshkr\Config\Exception\UnreachableException;
 use Brnshkr\Config\PhpStan\ProjectKernel;
 use Brnshkr\Config\PhpStan\Rule\ApiOrInternalTagRule;
 use Brnshkr\Config\PhpStan\Rule\Architecture\Architecture;
@@ -73,14 +74,18 @@ use Throwable;
 use TwigCsFixer\Rules\RuleInterface;
 
 use function array_any;
+use function array_column;
 use function array_diff;
 use function array_filter;
 use function array_find;
+use function array_intersect;
 use function array_is_list;
 use function array_key_exists;
+use function array_keys;
 use function array_map;
 use function array_merge;
 use function array_pop;
+use function array_shift;
 use function array_unique;
 use function array_values;
 use function class_exists;
@@ -145,6 +150,7 @@ if (class_exists(PhpStan::class)) {
  *     arguments?: array<array-key, mixed>,
  * }
  * @phpstan-type Config array{
+ *     conditionalTags?: array<class-string, array<non-empty-string, bool>>,
  *     includes: list<non-empty-string>,
  *     parameters: array<non-empty-string, mixed>,
  *     rules: list<class-string>,
@@ -182,6 +188,11 @@ final class PhpStan
      * @var array<non-empty-string, list<class-string<Throwable>>>
      */
     private static array $uncheckedExceptionCache = [];
+
+    /**
+     * @var list<class-string>
+     */
+    private array $removedRules = [];
 
     /**
      * @param Config $config
@@ -488,10 +499,25 @@ final class PhpStan
      * Finalize the builder into the raw PHPStan config array.
      *
      * @return Config finalized config with the four top-level sections (includes, parameters, rules, services)
+     *
+     * @throws RuntimeException when a `composer.json` cannot be read
      */
     public function build(): array
     {
-        return $this->config;
+        $config = $this->config;
+
+        $conditionallyTaggedRules = $this->removedRules === []
+            ? []
+            : array_intersect(
+                $this->removedRules,
+                self::getConditionallyTaggedClasses([...$config['includes'], ...self::getExtensionIncludePaths()]),
+            );
+
+        foreach ($conditionallyTaggedRules as $rule) {
+            $config['conditionalTags'][$rule] = [self::TAG_RULE[0] => false];
+        }
+
+        return $config;
     }
 
     /**
@@ -636,12 +662,14 @@ final class PhpStan
     /**
      * Remove previously registered rules by class-string.
      *
-     * Removes matching entries from both the `rules:` and `services:` sections.
+     * Removes matching rules, including those an included config registers.
      *
      * @param list<class-string> $rules - rule class-strings to drop
      */
     public function removeRules(array $rules): self
     {
+        $this->removedRules = self::appendUnique($this->removedRules, $rules);
+
         $this->config['rules'] = array_values(array_filter(
             $this->config['rules'],
             static fn (string $existingRule): bool => !in_array($existingRule, $rules, true),
@@ -2742,6 +2770,111 @@ final class PhpStan
         }
 
         return $current;
+    }
+
+    /**
+     * @return list<string>
+     *
+     * @throws RuntimeException
+     */
+    private static function getExtensionIncludePaths(): array
+    {
+        if (!InstalledVersions::isInstalled('phpstan/extension-installer')) {
+            return [];
+        }
+
+        $ignoredExtensions = ComposerJson::forProjectUsingThisLibrary()->getIgnoredPhpStanExtensions();
+        $includePaths      = [];
+
+        foreach (InstalledVersions::getInstalledPackagesByType('phpstan-extension') as $extension) {
+            $installPath = InstalledVersions::getInstallPath($extension);
+
+            if ($installPath === null || in_array($extension, $ignoredExtensions, true)) {
+                continue;
+            }
+
+            foreach (ComposerJson::forPath($installPath . '/composer.json')->getPhpStanIncludes() as $includePath) {
+                $includePaths[] = Path::join($installPath, $includePath);
+            }
+        }
+
+        return $includePaths;
+    }
+
+    /**
+     * @param list<string> $configPaths
+     *
+     * @return list<string>
+     *
+     * @throws UnreachableException
+     */
+    private static function getConditionallyTaggedClasses(array $configPaths): array
+    {
+        $pendingConfigPaths         = $configPaths;
+        $visitedConfigPaths         = [];
+        $conditionallyTaggedClasses = [];
+
+        while (($configPath = array_shift($pendingConfigPaths)) !== null) {
+            if (Str::isEmpty($configPath) || Str::contains($configPath, '%')) {
+                continue;
+            }
+
+            $absoluteConfigPath = Path::canonicalize(Str::toAbsolutePath((getcwd() ?: '.') . '/', $configPath));
+
+            if (in_array($absoluteConfigPath, $visitedConfigPaths, true)) {
+                continue;
+            }
+
+            $visitedConfigPaths[]       = $absoluteConfigPath;
+            $configSections             = self::readConfigSections($absoluteConfigPath);
+            $conditionallyTaggedClasses = [...$conditionallyTaggedClasses, ...$configSections['conditionalTags']];
+
+            foreach ($configSections['includes'] as $includePath) {
+                if (!Str::isEmpty($includePath)) {
+                    $pendingConfigPaths[] = Path::canonicalize(Str::toAbsolutePath(Path::getDirectory($absoluteConfigPath) . '/', $includePath));
+                }
+            }
+        }
+
+        return $conditionallyTaggedClasses
+            |> array_unique(...)
+            |> array_values(...);
+    }
+
+    /**
+     * @return array{
+     *     conditionalTags: list<string>,
+     *     includes: list<string>,
+     * }
+     *
+     * @throws UnreachableException
+     */
+    private static function readConfigSections(string $configPath): array
+    {
+        if (Str::endsWith($configPath, '.php')) {
+            $config          = is_readable($configPath) ? require $configPath : null;
+            $conditionalTags = is_array($config) && is_array($config['conditionalTags'] ?? null) ? $config['conditionalTags'] : [];
+            $includePaths    = is_array($config) && is_array($config['includes'] ?? null) ? $config['includes'] : [];
+
+            return [
+                'conditionalTags' => array_keys($conditionalTags)
+                    |> (static fn (array $classes): array => array_filter($classes, is_string(...)))
+                    |> array_values(...),
+                'includes' => array_values(array_filter($includePaths, is_string(...))),
+            ];
+        }
+
+        $bodyBySectionName = [];
+
+        foreach (Str::matchAll((File::read($configPath) ?? '') . "\n", '/^(?<name>\w+):[\t ]*\n(?<body>(?:[\t ][^\n]*\n|\n)*)/m') as $sectionGroups) {
+            $sectionName                     = $sectionGroups['name'] ?? throw new UnreachableException('A NEON section has a name.');
+            $bodyBySectionName[$sectionName] = $sectionGroups['body'] ?? throw new UnreachableException('A NEON section has a body.');
+        }
+
+        return [
+            'conditionalTags' => array_column(Str::matchAll($bodyBySectionName['conditionalTags'] ?? '', '/^[\t ]+\\\?(?<class>[A-Z][\w\\\]*):[\t ]*$/m'), 'class'),
+            'includes'        => array_column(Str::matchAll($bodyBySectionName['includes'] ?? '', '/^[\t ]+-[\t ]+(?<path>\S+)/m'), 'path'),
+        ];
     }
 
     /**

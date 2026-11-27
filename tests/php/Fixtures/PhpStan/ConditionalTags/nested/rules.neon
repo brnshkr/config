@@ -1,0 +1,3 @@
+conditionalTags:
+  Brnshkr\Config\PhpStan\Rule\DevFunctionUsageRule:
+    phpstan.rules.rule: true
