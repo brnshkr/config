@@ -82,6 +82,14 @@ final class Definitions
             ->arg('$dsn', 'smtp://localhost')
         ;
 
+        $services->set(MailerFactory::class, Mailer::class)
+            ->arg('$dsn', 'smtp://localhost')
+        ;
+
+        $services->set(class: Mailer::class, id: MailerFactory::class)
+            ->arg('$nope', 'smtp://localhost') // ERROR nope|Brnshkr\Config\Tests\Fixtures\PhpStan\Rule\ServiceArgumentBinding\Mailer::__construct()
+        ;
+
         $services->set('app.first_class_callable', Mailer::class)
             ->arg('$dsn', $unrelated->set(...))
         ;

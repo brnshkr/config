@@ -27,4 +27,19 @@ final readonly class Reflection
             static fn (Node $argument): bool => $argument instanceof Arg,
         );
     }
+
+    public static function getArgument(CallLike $callLike, int $position, string $name): ?Arg
+    {
+        $arguments = self::getArguments($callLike);
+
+        foreach ($arguments as $argument) {
+            if ($argument->name?->toString() === $name) {
+                return $argument;
+            }
+        }
+
+        $argument = $arguments[$position] ?? null;
+
+        return $argument?->name === null ? $argument : null;
+    }
 }

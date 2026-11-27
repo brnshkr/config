@@ -174,7 +174,9 @@ final readonly class ServiceArgumentBindingRule implements Rule
             }
 
             if (self::isNamed($call, self::METHOD_SET)) {
-                return $this->readClassArgument(Reflection::getArguments($call), $scope);
+                $classArgument = Reflection::getArgument($call, 1, 'class') ?? Reflection::getArgument($call, 0, 'id');
+
+                return $this->readClassName($classArgument?->value, $scope);
             }
         }
 
@@ -183,7 +185,7 @@ final readonly class ServiceArgumentBindingRule implements Rule
         return $root instanceof FuncCall
             && $root->name instanceof Name
             && $scope->resolveName($root->name) === self::INLINE_SERVICE_FUNCTION
-            ? $this->readClassArgument(Reflection::getArguments($root), $scope)
+            ? $this->readClassName(Reflection::getArgument($root, 0, 'class')?->value, $scope)
             : null;
     }
 
@@ -472,24 +474,6 @@ final readonly class ServiceArgumentBindingRule implements Rule
             static fn (ClassReflection $classReflection): bool => $classReflection->getName() === self::CONFIGURATOR_CLASS
                 || $classReflection->isSubclassOfClass($configurator),
         );
-    }
-
-    /**
-     * @param array<array-key, Arg> $arguments
-     *
-     * @return ?class-string
-     */
-    private function readClassArgument(array $arguments, Scope $scope): ?string
-    {
-        foreach ($arguments as $argument) {
-            $className = $this->readClassName($argument->value, $scope);
-
-            if ($className !== null) {
-                return $className;
-            }
-        }
-
-        return null;
     }
 
     /**
