@@ -849,7 +849,7 @@ _COMPOSE_CANDIDATE = $(firstword $(wildcard \
 COMPOSE_FILES = $(or $(subst :, ,$(COMPOSE_FILE)),$(_COMPOSE_CANDIDATE))#~~ Compose files the container targets use
 
 _COMPOSE                    = $(DOCKER_COMPOSE) $(addprefix -f ,$(COMPOSE_FILES))
-_COMPOSE_PROJECT_CONTAINERS = --filter label=com.docker.compose.project.config_files=$(subst $(_SPACE),$(_COMMA),$(strip $(COMPOSE_FILES)))
+_COMPOSE_PROJECT_CONTAINERS = --filter label=com.docker.compose.project.config_files=$(subst $(_SPACE),$(_COMMA),$(abspath $(COMPOSE_FILES)))
 _COMPOSE_CONTAINERS         = --filter status=running $(_COMPOSE_PROJECT_CONTAINERS)
 _HAS_CONTAINER              = $(if $(IS_IN_CONTAINER),,$(if $(APP_SERVICE),$(if $(COMPOSE_FILES),$(_HAS_DOCKER))))
 _SERVE_FLAGS                = $(if $(_HAS_CONTAINER),--host 0.0.0.0 --no-open)
