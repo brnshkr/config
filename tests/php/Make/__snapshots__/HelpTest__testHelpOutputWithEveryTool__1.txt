@@ -292,11 +292,11 @@ Variables:
    NODE_MODULES_INSPECTOR_PORT    ?=  9999                                             (port node-modules-inspector serves on)
    NODE_MODULES_INSPECTOR_FLAGS   ?=                                                   (additional flags passed to node-modules-inspector)
   commitlint
-   COMMITLINT                     ?=  $(BUN) $(BUN_FLAGS) x commitlint                 (command that runs commitlint)
+   COMMITLINT                     ?=  $(JS_EXEC) commitlint                            (command that runs commitlint)
    COMMITLINT_CONFIG              ?=  $(call _config,$(APP_DIR)/$(_CONFIG_DIR)/commit… (path to commitlint config)
    COMMITLINT_FLAGS               ?=  $(if $(_IS_DEBUG),--verbose) $(if $(_IS_NO_COLO… (additional flags passed to commitlint)
   eslint
-   ESLINT                         ?=  $(BUN) $(BUN_FLAGS) x eslint                     (command that runs eslint)
+   ESLINT                         ?=  $(JS_EXEC) eslint                                (command that runs eslint)
    ESLINT_CONFIG                  ?=  $(call _config,$(APP_DIR)/$(_CONFIG_DIR)/eslint… (path to eslint config)
    ESLINT_CACHE                   ?=  $(APP_DIR)/$(_CACHE_DIR)/eslint.cache.json       (path to the eslint cache)
    ESLINT_FLAGS                   ?=  --max-warnings 0 $(if $(_IS_DEBUG),--debug) $(i… (additional flags passed to eslint)
@@ -304,20 +304,20 @@ Variables:
    ESLINT_CONFIG_INSPECTOR_PORT   ?=  7777                                             (port eslint-config-inspector serves on)
    ESLINT_CONFIG_INSPECTOR_FLAGS  ?=                                                   (additional flags passed to eslint-config-inspector)
   markdownlint
-   MARKDOWNLINT                   ?=  $(BUN) $(BUN_FLAGS) x markdownlint-cli2          (command that runs markdownlint-cli2)
+   MARKDOWNLINT                   ?=  $(JS_EXEC) markdownlint-cli2                     (command that runs markdownlint-cli2)
    MARKDOWNLINT_CONFIG            ?=  $(call _config,$(APP_DIR)/$(_CONFIG_DIR)/markdo… (path to markdownlint config)
    MARKDOWNLINT_FLAGS             ?=                                                   (additional flags passed to markdownlint-cli2)
   stylelint
-   STYLELINT                      ?=  $(BUN) $(BUN_FLAGS) x stylelint                  (command that runs stylelint)
+   STYLELINT                      ?=  $(JS_EXEC) stylelint                             (command that runs stylelint)
    STYLELINT_CONFIG               ?=  $(call _config,$(APP_DIR)/$(_CONFIG_DIR)/stylel… (path to stylelint config)
    STYLELINT_CACHE                ?=  $(APP_DIR)/$(_CACHE_DIR)/stylelint.cache.json    (path to the stylelint cache)
    STYLELINT_FLAGS                ?=  --allow-empty-input --max-warnings 0 --ignore-p… (additional flags passed to stylelint)
   typescript
-   TYPESCRIPT                     ?=  $(BUN) $(BUN_FLAGS) x tsc                        (command that runs tsc)
+   TYPESCRIPT                     ?=  $(JS_EXEC) tsc                                   (command that runs tsc)
    TYPESCRIPT_CONFIG              ?=  $(APP_DIR)/tsconfig.json                         (path to the tsc project)
    TYPESCRIPT_FLAGS               ?=  --noEmit $(if $(_IS_DEBUG),--extendedDiagnostic… (additional flags passed to tsc)
   vitest
-   VITEST                         ?=  $(BUN) $(BUN_FLAGS) x vitest                     (command that runs vitest)
+   VITEST                         ?=  $(JS_EXEC) vitest                                (command that runs vitest)
    VITEST_CONFIG                  ?=  $(call _config,$(APP_DIR)/$(_CONFIG_DIR)/vitest… (path to vitest config)
    VITEST_FLAGS                   ?=  --run --passWithNoTests $(if $(_IS_DEBUG),--rep… (additional flags passed to vitest)
    VITEST_COVERAGE_DIR            ?=  $(APP_DIR)/$(_CACHE_DIR)/vitest.cache/coverage   (directory the HTML coverage report is written to)
@@ -645,13 +645,13 @@ Variables:
    NODE_MODULES_INSPECTOR_PORT     ?=  9999                                             (port node-modules-inspector serves on)
    NODE_MODULES_INSPECTOR_FLAGS    ?=                                                   (additional flags passed to node-modules-inspector)
   commitlint
-   COMMITLINT                      ?=  $(BUN) $(BUN_FLAGS) x commitlint                 (command that runs commitlint)
+   COMMITLINT                      ?=  $(JS_EXEC) commitlint                            (command that runs commitlint)
    COMMITLINT_CONFIG               ?=  $(call _config,$(APP_DIR)/$(_CONFIG_DIR)/commit… (path to commitlint config)
    COMMITLINT_RANGE                ?=  $(if $(_CI_RANGE_START),$(_CI_RANGE_START)..HEA… (commit range to lint, as <from>..<to>, read from GitHub and GitLab CI)
    COMMITLINT_SOURCE               ?=  $(if $(COMMITLINT_RANGE),--from $(word 1,$(_COM… (which messages commitlint reads)
    COMMITLINT_FLAGS                ?=  $(if $(_IS_DEBUG),--verbose) $(if $(_IS_NO_COLO… (additional flags passed to commitlint)
   eslint
-   ESLINT                          ?=  $(BUN) $(BUN_FLAGS) x eslint                     (command that runs eslint)
+   ESLINT                          ?=  $(JS_EXEC) eslint                                (command that runs eslint)
    ESLINT_CONFIG                   ?=  $(call _config,$(APP_DIR)/$(_CONFIG_DIR)/eslint… (path to eslint config)
    ESLINT_CACHE                    ?=  $(APP_DIR)/$(_CACHE_DIR)/eslint.cache.json       (path to the eslint cache)
    ESLINT_FLAGS                    ?=  --max-warnings 0 $(if $(_IS_DEBUG),--debug) $(i… (additional flags passed to eslint)
@@ -660,25 +660,25 @@ Variables:
    ESLINT_CONFIG_INSPECTOR_PORT    ?=  7777                                             (port eslint-config-inspector serves on)
    ESLINT_CONFIG_INSPECTOR_FLAGS   ?=                                                   (additional flags passed to eslint-config-inspector)
   markdownlint
-   MARKDOWNLINT                    ?=  $(BUN) $(BUN_FLAGS) x markdownlint-cli2          (command that runs markdownlint-cli2)
+   MARKDOWNLINT                    ?=  $(JS_EXEC) markdownlint-cli2                     (command that runs markdownlint-cli2)
    MARKDOWNLINT_CONFIG             ?=  $(call _config,$(APP_DIR)/$(_CONFIG_DIR)/markdo… (path to markdownlint config)
    MARKDOWNLINT_GLOB               ?=  $(call _brace_glob,$(MARKDOWNLINT_EXTENSIONS))   (files markdownlint looks at)
    MARKDOWNLINT_FLAGS              ?=                                                   (additional flags passed to markdownlint-cli2)
    MARKDOWNLINT_EXTENSIONS         ?=  md markdown                                      (extensions markdownlint reads)
   stylelint
-   STYLELINT                       ?=  $(BUN) $(BUN_FLAGS) x stylelint                  (command that runs stylelint)
+   STYLELINT                       ?=  $(JS_EXEC) stylelint                             (command that runs stylelint)
    STYLELINT_CONFIG                ?=  $(call _config,$(APP_DIR)/$(_CONFIG_DIR)/stylel… (path to stylelint config)
    STYLELINT_GLOB                  ?=  $(call _brace_glob,$(STYLELINT_EXTENSIONS))      (files stylelint looks at)
    STYLELINT_CACHE                 ?=  $(APP_DIR)/$(_CACHE_DIR)/stylelint.cache.json    (path to the stylelint cache)
    STYLELINT_FLAGS                 ?=  --allow-empty-input --max-warnings 0 --ignore-p… (additional flags passed to stylelint)
    STYLELINT_EXTENSIONS            ?=  $(_STYLELINT_EXTENSIONS)                         (extensions stylelint parses, set by its config's syntaxes)
   typescript
-   TYPESCRIPT                      ?=  $(BUN) $(BUN_FLAGS) x tsc                        (command that runs tsc)
+   TYPESCRIPT                      ?=  $(JS_EXEC) tsc                                   (command that runs tsc)
    TYPESCRIPT_CONFIG               ?=  $(APP_DIR)/tsconfig.json                         (path to the tsc project)
    TYPESCRIPT_FLAGS                ?=  --noEmit $(if $(_IS_DEBUG),--extendedDiagnostic… (additional flags passed to tsc)
    TYPESCRIPT_EXTENSIONS           ?=  ts tsx cts mts                                   (extensions tsc type checks)
   vitest
-   VITEST                          ?=  $(BUN) $(BUN_FLAGS) x vitest                     (command that runs vitest)
+   VITEST                          ?=  $(JS_EXEC) vitest                                (command that runs vitest)
    VITEST_CONFIG                   ?=  $(call _config,$(APP_DIR)/$(_CONFIG_DIR)/vitest… (path to vitest config)
    VITEST_EXTENSIONS               ?=  ts tsx js jsx mts cts mjs cjs                    (extensions vitest runs tests from)
    VITEST_FLAGS                    ?=  --run --passWithNoTests $(if $(_IS_DEBUG),--rep… (additional flags passed to vitest)
@@ -864,6 +864,7 @@ Available commands:
 +    SHELL                          :=  $(if $(filter-out default,$(origin SHELL)),$(SH… (shell the recipes run in)
 +    PHP                            ?=  $(RUN) php                                       (command that runs php)
 +    NODE                           ?=  node                                             (command that runs node)
++    JS_EXEC                        ?=  $(if $(_HAS_BUN),$(BUN) $(BUN_FLAGS) x,$(RUN) $… (command that runs a JavaScript tool, picked from packageManager or the lock file)
 +    DOCKER                         ?=  docker                                           (command that runs docker)
 +    DOCKER_COMPOSE                 ?=  $(DOCKER) compose                                (command that runs compose)
 +   utilities
@@ -1573,6 +1574,7 @@ Available commands:
     [36mSHELL                        [0m  [90m:=  $(if $(filter-out default,$(origin SHELL)),$(SH… (shell the recipes run in)[0m
     [36mPHP                          [0m  [90m?=  $(RUN) php                                       (command that runs [35mphp[0m[90m)[0m
     [36mNODE                         [0m  [90m?=  node                                             (command that runs [35mnode[0m[90m)[0m
+    [36mJS_EXEC                      [0m  [90m?=  $(if $(_HAS_BUN),$(BUN) $(BUN_FLAGS) x,$(RUN) $… (command that runs a JavaScript tool, picked from [35mpackageManager[0m[90m or the lock file)[0m
     [36mDOCKER                       [0m  [90m?=  docker                                           (command that runs [35mdocker[0m[90m)[0m
     [36mDOCKER_COMPOSE               [0m  [90m?=  $(DOCKER) compose                                (command that runs [35mcompose[0m[90m)[0m
    [35mutilities[0m
@@ -1785,13 +1787,13 @@ Available commands:
    [36mNODE_MODULES_INSPECTOR_PORT   [0m  [90m?=  9999                                             (port [35mnode-modules-inspector[0m[90m serves on)[0m
    [36mNODE_MODULES_INSPECTOR_FLAGS  [0m  [90m?=                                                   (additional flags passed to [35mnode-modules-inspector[0m[90m)[0m
   [35mcommitlint[0m
-   [36mCOMMITLINT                    [0m  [90m?=  $(BUN) $(BUN_FLAGS) x commitlint                 (command that runs [35mcommitlint[0m[90m)[0m
+   [36mCOMMITLINT                    [0m  [90m?=  $(JS_EXEC) commitlint                            (command that runs [35mcommitlint[0m[90m)[0m
    [36mCOMMITLINT_CONFIG             [0m  [90m?=  $(call _config,$(APP_DIR)/$(_CONFIG_DIR)/commit… (path to [35mcommitlint[0m[90m config)[0m
    [36mCOMMITLINT_RANGE              [0m  [90m?=  $(if $(_CI_RANGE_START),$(_CI_RANGE_START)..HEA… (commit range to lint, as [35m<from>..<to>[0m[90m, read from GitHub and GitLab CI)[0m
    [36mCOMMITLINT_SOURCE             [0m  [90m?=  $(if $(COMMITLINT_RANGE),--from $(word 1,$(_COM… (which messages [35mcommitlint[0m[90m reads)[0m
    [36mCOMMITLINT_FLAGS              [0m  [90m?=  $(if $(_IS_DEBUG),--verbose) $(if $(_IS_NO_COLO… (additional flags passed to [35mcommitlint[0m[90m)[0m
   [35meslint[0m
-   [36mESLINT                        [0m  [90m?=  $(BUN) $(BUN_FLAGS) x eslint                     (command that runs [35meslint[0m[90m)[0m
+   [36mESLINT                        [0m  [90m?=  $(JS_EXEC) eslint                                (command that runs [35meslint[0m[90m)[0m
    [36mESLINT_CONFIG                 [0m  [90m?=  $(call _config,$(APP_DIR)/$(_CONFIG_DIR)/eslint… (path to [35meslint[0m[90m config)[0m
    [36mESLINT_CACHE                  [0m  [90m?=  $(APP_DIR)/$(_CACHE_DIR)/eslint.cache.json       (path to the [35meslint[0m[90m cache)[0m
    [36mESLINT_FLAGS                  [0m  [90m?=  --max-warnings 0 $(if $(_IS_DEBUG),--debug) $(i… (additional flags passed to [35meslint[0m[90m)[0m
@@ -1800,25 +1802,25 @@ Available commands:
    [36mESLINT_CONFIG_INSPECTOR_PORT  [0m  [90m?=  7777                                             (port [35meslint-config-inspector[0m[90m serves on)[0m
    [36mESLINT_CONFIG_INSPECTOR_FLAGS [0m  [90m?=                                                   (additional flags passed to [35meslint-config-inspector[0m[90m)[0m
   [35mmarkdownlint[0m
-   [36mMARKDOWNLINT                  [0m  [90m?=  $(BUN) $(BUN_FLAGS) x markdownlint-cli2          (command that runs [35mmarkdownlint-cli2[0m[90m)[0m
+   [36mMARKDOWNLINT                  [0m  [90m?=  $(JS_EXEC) markdownlint-cli2                     (command that runs [35mmarkdownlint-cli2[0m[90m)[0m
    [36mMARKDOWNLINT_CONFIG           [0m  [90m?=  $(call _config,$(APP_DIR)/$(_CONFIG_DIR)/markdo… (path to [35mmarkdownlint[0m[90m config)[0m
    [36mMARKDOWNLINT_GLOB             [0m  [90m?=  $(call _brace_glob,$(MARKDOWNLINT_EXTENSIONS))   (files [35mmarkdownlint[0m[90m looks at)[0m
    [36mMARKDOWNLINT_FLAGS            [0m  [90m?=                                                   (additional flags passed to [35mmarkdownlint-cli2[0m[90m)[0m
    [36mMARKDOWNLINT_EXTENSIONS       [0m  [90m?=  md markdown                                      (extensions [35mmarkdownlint[0m[90m reads)[0m
   [35mstylelint[0m
-   [36mSTYLELINT                     [0m  [90m?=  $(BUN) $(BUN_FLAGS) x stylelint                  (command that runs [35mstylelint[0m[90m)[0m
+   [36mSTYLELINT                     [0m  [90m?=  $(JS_EXEC) stylelint                             (command that runs [35mstylelint[0m[90m)[0m
    [36mSTYLELINT_CONFIG              [0m  [90m?=  $(call _config,$(APP_DIR)/$(_CONFIG_DIR)/stylel… (path to [35mstylelint[0m[90m config)[0m
    [36mSTYLELINT_GLOB                [0m  [90m?=  $(call _brace_glob,$(STYLELINT_EXTENSIONS))      (files [35mstylelint[0m[90m looks at)[0m
    [36mSTYLELINT_CACHE               [0m  [90m?=  $(APP_DIR)/$(_CACHE_DIR)/stylelint.cache.json    (path to the [35mstylelint[0m[90m cache)[0m
    [36mSTYLELINT_FLAGS               [0m  [90m?=  --allow-empty-input --max-warnings 0 --ignore-p… (additional flags passed to [35mstylelint[0m[90m)[0m
    [36mSTYLELINT_EXTENSIONS          [0m  [90m?=  $(_STYLELINT_EXTENSIONS)                         (extensions [35mstylelint[0m[90m parses, set by its config's syntaxes)[0m
   [35mtypescript[0m
-   [36mTYPESCRIPT                    [0m  [90m?=  $(BUN) $(BUN_FLAGS) x tsc                        (command that runs [35mtsc[0m[90m)[0m
+   [36mTYPESCRIPT                    [0m  [90m?=  $(JS_EXEC) tsc                                   (command that runs [35mtsc[0m[90m)[0m
    [36mTYPESCRIPT_CONFIG             [0m  [90m?=  $(APP_DIR)/tsconfig.json                         (path to the [35mtsc[0m[90m project)[0m
    [36mTYPESCRIPT_FLAGS              [0m  [90m?=  --noEmit $(if $(_IS_DEBUG),--extendedDiagnostic… (additional flags passed to [35mtsc[0m[90m)[0m
    [36mTYPESCRIPT_EXTENSIONS         [0m  [90m?=  ts tsx cts mts                                   (extensions [35mtsc[0m[90m type checks)[0m
   [35mvitest[0m
-   [36mVITEST                        [0m  [90m?=  $(BUN) $(BUN_FLAGS) x vitest                     (command that runs [35mvitest[0m[90m)[0m
+   [36mVITEST                        [0m  [90m?=  $(JS_EXEC) vitest                                (command that runs [35mvitest[0m[90m)[0m
    [36mVITEST_CONFIG                 [0m  [90m?=  $(call _config,$(APP_DIR)/$(_CONFIG_DIR)/vitest… (path to [35mvitest[0m[90m config)[0m
    [36mVITEST_EXTENSIONS             [0m  [90m?=  ts tsx js jsx mts cts mjs cjs                    (extensions [35mvitest[0m[90m runs tests from)[0m
    [36mVITEST_FLAGS                  [0m  [90m?=  --run --passWithNoTests $(if $(_IS_DEBUG),--rep… (additional flags passed to [35mvitest[0m[90m)[0m
@@ -2088,6 +2090,7 @@ Available commands:
     [32mSHELL                        [0m  [0m:=  $(if $(filter-out default,$(origin SHELL)),$(SH… (shell the recipes run in)[0m
     [32mPHP                          [0m  [0m?=  $(RUN) php                                       (command that runs [33mphp[0m[0m)[0m
     [32mNODE                         [0m  [0m?=  node                                             (command that runs [33mnode[0m[0m)[0m
+    [32mJS_EXEC                      [0m  [0m?=  $(if $(_HAS_BUN),$(BUN) $(BUN_FLAGS) x,$(RUN) $… (command that runs a JavaScript tool, picked from [33mpackageManager[0m[0m or the lock file)[0m
     [32mDOCKER                       [0m  [0m?=  docker                                           (command that runs [33mdocker[0m[0m)[0m
     [32mDOCKER_COMPOSE               [0m  [0m?=  $(DOCKER) compose                                (command that runs [33mcompose[0m[0m)[0m
    [33mutilities[0m
@@ -2300,13 +2303,13 @@ Available commands:
    [32mNODE_MODULES_INSPECTOR_PORT   [0m  [0m?=  9999                                             (port [33mnode-modules-inspector[0m[0m serves on)[0m
    [32mNODE_MODULES_INSPECTOR_FLAGS  [0m  [0m?=                                                   (additional flags passed to [33mnode-modules-inspector[0m[0m)[0m
   [33mcommitlint[0m
-   [32mCOMMITLINT                    [0m  [0m?=  $(BUN) $(BUN_FLAGS) x commitlint                 (command that runs [33mcommitlint[0m[0m)[0m
+   [32mCOMMITLINT                    [0m  [0m?=  $(JS_EXEC) commitlint                            (command that runs [33mcommitlint[0m[0m)[0m
    [32mCOMMITLINT_CONFIG             [0m  [0m?=  $(call _config,$(APP_DIR)/$(_CONFIG_DIR)/commit… (path to [33mcommitlint[0m[0m config)[0m
    [32mCOMMITLINT_RANGE              [0m  [0m?=  $(if $(_CI_RANGE_START),$(_CI_RANGE_START)..HEA… (commit range to lint, as [33m<from>..<to>[0m[0m, read from GitHub and GitLab CI)[0m
    [32mCOMMITLINT_SOURCE             [0m  [0m?=  $(if $(COMMITLINT_RANGE),--from $(word 1,$(_COM… (which messages [33mcommitlint[0m[0m reads)[0m
    [32mCOMMITLINT_FLAGS              [0m  [0m?=  $(if $(_IS_DEBUG),--verbose) $(if $(_IS_NO_COLO… (additional flags passed to [33mcommitlint[0m[0m)[0m
   [33meslint[0m
-   [32mESLINT                        [0m  [0m?=  $(BUN) $(BUN_FLAGS) x eslint                     (command that runs [33meslint[0m[0m)[0m
+   [32mESLINT                        [0m  [0m?=  $(JS_EXEC) eslint                                (command that runs [33meslint[0m[0m)[0m
    [32mESLINT_CONFIG                 [0m  [0m?=  $(call _config,$(APP_DIR)/$(_CONFIG_DIR)/eslint… (path to [33meslint[0m[0m config)[0m
    [32mESLINT_CACHE                  [0m  [0m?=  $(APP_DIR)/$(_CACHE_DIR)/eslint.cache.json       (path to the [33meslint[0m[0m cache)[0m
    [32mESLINT_FLAGS                  [0m  [0m?=  --max-warnings 0 $(if $(_IS_DEBUG),--debug) $(i… (additional flags passed to [33meslint[0m[0m)[0m
@@ -2315,25 +2318,25 @@ Available commands:
    [32mESLINT_CONFIG_INSPECTOR_PORT  [0m  [0m?=  7777                                             (port [33meslint-config-inspector[0m[0m serves on)[0m
    [32mESLINT_CONFIG_INSPECTOR_FLAGS [0m  [0m?=                                                   (additional flags passed to [33meslint-config-inspector[0m[0m)[0m
   [33mmarkdownlint[0m
-   [32mMARKDOWNLINT                  [0m  [0m?=  $(BUN) $(BUN_FLAGS) x markdownlint-cli2          (command that runs [33mmarkdownlint-cli2[0m[0m)[0m
+   [32mMARKDOWNLINT                  [0m  [0m?=  $(JS_EXEC) markdownlint-cli2                     (command that runs [33mmarkdownlint-cli2[0m[0m)[0m
    [32mMARKDOWNLINT_CONFIG           [0m  [0m?=  $(call _config,$(APP_DIR)/$(_CONFIG_DIR)/markdo… (path to [33mmarkdownlint[0m[0m config)[0m
    [32mMARKDOWNLINT_GLOB             [0m  [0m?=  $(call _brace_glob,$(MARKDOWNLINT_EXTENSIONS))   (files [33mmarkdownlint[0m[0m looks at)[0m
    [32mMARKDOWNLINT_FLAGS            [0m  [0m?=                                                   (additional flags passed to [33mmarkdownlint-cli2[0m[0m)[0m
    [32mMARKDOWNLINT_EXTENSIONS       [0m  [0m?=  md markdown                                      (extensions [33mmarkdownlint[0m[0m reads)[0m
   [33mstylelint[0m
-   [32mSTYLELINT                     [0m  [0m?=  $(BUN) $(BUN_FLAGS) x stylelint                  (command that runs [33mstylelint[0m[0m)[0m
+   [32mSTYLELINT                     [0m  [0m?=  $(JS_EXEC) stylelint                             (command that runs [33mstylelint[0m[0m)[0m
    [32mSTYLELINT_CONFIG              [0m  [0m?=  $(call _config,$(APP_DIR)/$(_CONFIG_DIR)/stylel… (path to [33mstylelint[0m[0m config)[0m
    [32mSTYLELINT_GLOB                [0m  [0m?=  $(call _brace_glob,$(STYLELINT_EXTENSIONS))      (files [33mstylelint[0m[0m looks at)[0m
    [32mSTYLELINT_CACHE               [0m  [0m?=  $(APP_DIR)/$(_CACHE_DIR)/stylelint.cache.json    (path to the [33mstylelint[0m[0m cache)[0m
    [32mSTYLELINT_FLAGS               [0m  [0m?=  --allow-empty-input --max-warnings 0 --ignore-p… (additional flags passed to [33mstylelint[0m[0m)[0m
    [32mSTYLELINT_EXTENSIONS          [0m  [0m?=  $(_STYLELINT_EXTENSIONS)                         (extensions [33mstylelint[0m[0m parses, set by its config's syntaxes)[0m
   [33mtypescript[0m
-   [32mTYPESCRIPT                    [0m  [0m?=  $(BUN) $(BUN_FLAGS) x tsc                        (command that runs [33mtsc[0m[0m)[0m
+   [32mTYPESCRIPT                    [0m  [0m?=  $(JS_EXEC) tsc                                   (command that runs [33mtsc[0m[0m)[0m
    [32mTYPESCRIPT_CONFIG             [0m  [0m?=  $(APP_DIR)/tsconfig.json                         (path to the [33mtsc[0m[0m project)[0m
    [32mTYPESCRIPT_FLAGS              [0m  [0m?=  --noEmit $(if $(_IS_DEBUG),--extendedDiagnostic… (additional flags passed to [33mtsc[0m[0m)[0m
    [32mTYPESCRIPT_EXTENSIONS         [0m  [0m?=  ts tsx cts mts                                   (extensions [33mtsc[0m[0m type checks)[0m
   [33mvitest[0m
-   [32mVITEST                        [0m  [0m?=  $(BUN) $(BUN_FLAGS) x vitest                     (command that runs [33mvitest[0m[0m)[0m
+   [32mVITEST                        [0m  [0m?=  $(JS_EXEC) vitest                                (command that runs [33mvitest[0m[0m)[0m
    [32mVITEST_CONFIG                 [0m  [0m?=  $(call _config,$(APP_DIR)/$(_CONFIG_DIR)/vitest… (path to [33mvitest[0m[0m config)[0m
    [32mVITEST_EXTENSIONS             [0m  [0m?=  ts tsx js jsx mts cts mjs cjs                    (extensions [33mvitest[0m[0m runs tests from)[0m
    [32mVITEST_FLAGS                  [0m  [0m?=  --run --passWithNoTests $(if $(_IS_DEBUG),--rep… (additional flags passed to [33mvitest[0m[0m)[0m

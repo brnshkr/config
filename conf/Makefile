@@ -238,6 +238,9 @@ FILENAME == _MANIFEST && /^[ \t]*[{]?[ \t]*"name"[ \t]*:/ {
 FILENAME ~ /package[.]json$$/ && /"scripts"[ \t]*:/ { is_in_scripts = 1 }
 is_in_scripts && /"build"[ \t]*:/ { has_build_script = 1 }
 is_in_scripts && /^[ \t]*}|}[ \t]*,?[ \t]*$$/ { is_in_scripts = 0 }
+FILENAME ~ /package[.]json$$/ && match($$0, /"packageManager"[[:space:]]*:[[:space:]]*"[^"@]*/) {
+	package_manager = substr($$0, RSTART, RLENGTH); sub(/^[^:]*:[[:space:]]*"/, "", package_manager)
+}
 FILENAME ~ /composer[.]json$$/ && match($$0, /"vendor-dir"[[:space:]]*:[[:space:]]*"[^"]*"/) {
 	vendor_directory = substr($$0, RSTART, RLENGTH); sub(/^[^:]*:[[:space:]]*"/, "", vendor_directory); sub(/"$$/, "", vendor_directory)
 }
@@ -248,7 +251,7 @@ END {
 	if (vendor_directory == "") vendor_directory = "vendor"
 	if (bin_directory == "") bin_directory = vendor_directory "/bin"
 	sub(/\{\$$vendor-dir\}/, vendor_directory, bin_directory)
-	print vendor_directory, bin_directory, has_build_script + 0, found_name
+	print vendor_directory, bin_directory, has_build_script + 0, (package_manager == "" ? "-" : package_manager), found_name
 }
 endef
 
@@ -257,7 +260,7 @@ _MANIFEST = $(eval _MANIFEST := $$(firstword $$(wildcard $$(CURDIR)/package.json
 _MANIFEST_FACTS = $(eval _MANIFEST_FACTS := $$(if $$(_MANIFEST),$$(shell $$(or $$(AWK),awk) -v _MANIFEST='$$(_MANIFEST)' $$(call _quote_program,$$(_MANIFEST_AWK)) \
 	$$(_MANIFEST) $$(filter-out $$(_MANIFEST),$$(wildcard $$(CURDIR)/composer.json))),vendor vendor/bin))$(_MANIFEST_FACTS)
 
-_MANIFEST_NAME = $(word 4,$(_MANIFEST_FACTS))
+_MANIFEST_NAME = $(word 5,$(_MANIFEST_FACTS))
 
 _CONTROL_CHARACTERS := $(shell printf '\001 \002 \003 \004 \005 \006 \007 \010 \016 \017 \020 \021 \022 \023 \024 \025 \026 \027 \030 \031 \032 \033 \034 \035 \036 \037 \177')
 
@@ -750,6 +753,7 @@ GIT_HOOKS ?= $(if $(_HAS_COMMITLINT),commit-msg=$(call _target,commitlint))#~~ g
 SHELL          := $(if $(filter-out default,$(origin SHELL)),$(SHELL),/bin/sh)#~~ shell the recipes run in
 PHP            ?= $(RUN) php#~~ command that runs `php`
 NODE           ?= node#~~ command that runs `node`
+JS_EXEC        ?= $(if $(_HAS_BUN),$(BUN) $(BUN_FLAGS) x,$(RUN) $(_JS_PACKAGE_MANAGER) exec$(if $(filter npm,$(_JS_PACKAGE_MANAGER)), --no --))#~~ command that runs a JavaScript tool, picked from `packageManager` or the lock file
 DOCKER         ?= docker#~~ command that runs `docker`
 DOCKER_COMPOSE ?= $(DOCKER) compose#~~ command that runs `compose`
 
@@ -1237,7 +1241,8 @@ _HAS_RECTOR          = $(wildcard $(CURDIR)/$(_COMPOSER_BIN_DIR)/rector)
 _HAS_TWIG_CS_FIXER   = $(wildcard $(CURDIR)/$(_COMPOSER_BIN_DIR)/twig-cs-fixer)
 _HAS_MATE            = $(wildcard $(CURDIR)/$(_COMPOSER_BIN_DIR)/mate)
 _HAS_JS              = $(wildcard $(CURDIR)/package.json)
-_HAS_BUN_INSPECT     = $(wildcard $(CURDIR)/node_modules/.bin/node-modules-inspector)
+_HAS_BUN             = $(and $(_HAS_JS),$(filter bun,$(_JS_PACKAGE_MANAGER)))
+_HAS_BUN_INSPECT     = $(and $(_HAS_BUN),$(wildcard $(CURDIR)/node_modules/.bin/node-modules-inspector))
 _HAS_COMMITLINT      = $(wildcard $(CURDIR)/node_modules/.bin/commitlint)
 _HAS_ESLINT          = $(wildcard $(CURDIR)/node_modules/.bin/eslint)
 _HAS_ESLINT_INSPECT  = $(and $(wildcard $(CURDIR)/node_modules/.bin/eslint-config-inspector),$(if $(_IS_ESLINT_INSPECT_SERVED),$(filter $(NODE_SERVICE),$(_COMPOSE_SERVICES)),1))
@@ -1249,11 +1254,20 @@ _HAS_HADOLINT       := $(if $(_IS_DETECTED_BY_PARENT),$(_HAS_HADOLINT),$(and $(_
 _HAS_ACTIONLINT     := $(if $(_IS_DETECTED_BY_PARENT),$(_HAS_ACTIONLINT),$(and $(_ACTIONLINT_FILES),$(call _is_tool_available,actionlint,$(ACTIONLINT_SERVICE))))
 _HAS_SHELLCHECK     := $(if $(_IS_DETECTED_BY_PARENT),$(_HAS_SHELLCHECK),$(and $(call _is_tool_available,shellcheck,$(SHELLCHECK_SERVICE)),$(if $(or $(_SHELL_NAMED_FILES),$(_SHELLCHECK_PAGES),$(_SHELLCHECK_FILES)),1)))
 _HAS_COMPOSER_AUDIT  = $(and $(_HAS_PHP),$(wildcard $(CURDIR)/composer.lock))
-_HAS_BUN_AUDIT       = $(and $(_HAS_JS),$(wildcard $(CURDIR)/bun.lock))
-_HAS_BUN_BUILD       = $(and $(_HAS_JS),$(filter 1,$(word 3,$(_MANIFEST_FACTS))))
+_HAS_BUN_AUDIT       = $(and $(_HAS_BUN),$(wildcard $(CURDIR)/bun.lock))
+_HAS_BUN_BUILD       = $(and $(_HAS_BUN),$(filter 1,$(word 3,$(_MANIFEST_FACTS))))
 _HAS_ASSET_MAPPER    = $(and $(_HAS_PHP),$(wildcard $(CURDIR)/$(_COMPOSER_VENDOR_DIR)/symfony/asset-mapper))
 _HAS_SYMFONY         = $(and $(_HAS_PHP),$(wildcard $(CURDIR)/$(_COMPOSER_VENDOR_DIR)/symfony/http-kernel))
 _HAS_AUDIT           = $(or $(_HAS_COMPOSER_AUDIT),$(_HAS_BUN_AUDIT))
+
+_JS_PACKAGE_MANAGER = $(or \
+	$(filter bun npm pnpm yarn,$(word 4,$(_MANIFEST_FACTS))), \
+	$(if $(wildcard $(CURDIR)/bun.lock $(CURDIR)/bun.lockb),bun), \
+	$(if $(wildcard $(CURDIR)/yarn.lock),yarn), \
+	$(if $(wildcard $(CURDIR)/pnpm-lock.yaml),pnpm), \
+	$(if $(wildcard $(CURDIR)/package-lock.json),npm), \
+	bun \
+)
 
 _DOTENV_PATHS := $(if $(_DOTENV_BASE),$(wildcard $(_DOTENV_BASE) $(_DOTENV_BASE).local $(foreach \
 	STAGE,$(DOTENV_STAGES),$(_DOTENV_BASE).$(STAGE) $(_DOTENV_BASE).$(STAGE).local)))
@@ -1393,7 +1407,7 @@ _GROUP_NAMES := $(strip \
 
 _TEST_NAMES      := $(strip $(_PHPUNIT_NAME) $(_VITEST_NAME))
 _COVERAGE_NAMES  := $(strip $(_PHPUNIT_NAME) $(if $(_HAS_VITEST_COVERAGE),$(_VITEST_NAME)))
-_PACK_NAMES      := $(strip $(if $(_HAS_PHP),composer-pack) $(if $(_HAS_JS),bun-pack))
+_PACK_NAMES      := $(strip $(if $(_HAS_PHP),composer-pack) $(if $(_HAS_BUN),bun-pack))
 _HAS_CHECK       := $(or $(_FIXER_NAMES),$(_ANALYZER_NAMES),$(CHECK_TARGETS))
 _HAS_FIX         := $(or $(_FIXER_NAMES),$(FIX_TARGETS))
 _HAS_GROUP       := $(or $(_GROUP_NAMES),$(GROUP_TARGETS))
@@ -1848,7 +1862,7 @@ _MANAGED_CONFIGS = $(CURDIR)/.gitignore| \
 	$(CURDIR)/.vscode/launch.json|$(_BRNSHKR_CONFIG_DIR)/launch.dist.jsonc \
 	$(if $(_HAS_AI_SETUP),$(CURDIR)/AGENTS.md| $(CURDIR)/CLAUDE.md| $(_AI_CONFIG_DIR)/claude/settings.json|$(_BRNSHKR_CONFIG_DIR)/claude-settings.dist.json) \
 	$(_CSS_DATA_CONFIGS) \
-	$(if $(wildcard $(CURDIR)/package.json),$(CURDIR)/bunfig.toml|$(or $(wildcard $(CURDIR)/$(_CONFIG_DIR)/bunfig.toml.example),$(_JS_CONFIG_DIR)/bunfig.dist.toml)) \
+	$(if $(_HAS_BUN),$(CURDIR)/bunfig.toml|$(or $(wildcard $(CURDIR)/$(_CONFIG_DIR)/bunfig.toml.example),$(_JS_CONFIG_DIR)/bunfig.dist.toml)) \
 	$(if $(wildcard $(CURDIR)/composer.json),$(CURDIR)/composer.json|) \
 	$(CURDIR)/Makefile|$(_BRNSHKR_CONFIG_DIR)/Makefile.dist
 
@@ -2113,7 +2127,7 @@ _MATRIX_SETTINGS   = COMPOSE_PROJECT_NAME='$(_MATRIX_PROJECT)' APP_SERVICE_MODE=
 _MATRIX_MAKE       = $(MAKE) $(_VERB_FLAGS) --no-print-directory CI_SUMMARY_FILE= $(_MATRIX_SETTINGS)
 
 _MATRIX_INSTALLS = $(if $(wildcard $(CURDIR)/composer.json),_$(_TARGET_PREFIX)composer-install) \
-	$(if $(wildcard $(CURDIR)/package.json),_$(_TARGET_PREFIX)bun-install)
+	$(if $(_HAS_BUN),_$(_TARGET_PREFIX)bun-install)
 
 _MATRIX_MANIFESTS = $(notdir $(wildcard \
 	$(CURDIR)/composer.json \
@@ -2433,7 +2447,7 @@ endif # /own names
 STARTUP_TARGETS ?= #v #~~ this project's own targets, run by `startup` after installs
 
 _STARTUP := _$(_TARGET_PREFIX)install-missing-hooks \
-	$(if $(_IS_INSTALLING),,$(if $(wildcard $(CURDIR)/package.json),_$(_TARGET_PREFIX)bun-install) \
+	$(if $(_IS_INSTALLING),,$(if $(_HAS_BUN),_$(_TARGET_PREFIX)bun-install) \
 	$(if $(wildcard $(CURDIR)/composer.json),_$(_TARGET_PREFIX)composer-install))
 
 $(call _target,startup): $(_STARTUP) #~~ installs everything and writes missing files
@@ -3675,6 +3689,8 @@ ifneq ($(_HAS_JS),) # js
 
 #--- bun
 
+ifneq ($(_HAS_BUN),) # bun
+
 BUN             ?= $(RUN) bun#v #~~ command that runs `bun`
 BUN_FLAGS       ?= --bun#v #~~ flags passed to `bun` before the command
 BUN_AUDIT_FLAGS ?= #vv #~~ additional flags passed to `bun audit`
@@ -3718,11 +3734,13 @@ endif # /bun-inspect
 _$(_TARGET_PREFIX)bun-install:
 	$(TRACE_PREFIX)$(call _spinner,$(_BUN_INSTALL))
 
+endif # /bun
+
 #--- commitlint
 
 ifneq ($(_HAS_COMMITLINT),) # commitlint
 
-COMMITLINT        ?= $(BUN) $(BUN_FLAGS) x commitlint#v #~~ command that runs `commitlint`
+COMMITLINT        ?= $(JS_EXEC) commitlint#v #~~ command that runs `commitlint`
 COMMITLINT_CONFIG ?= $(call _config,$(APP_DIR)/$(_CONFIG_DIR)/commitlint.mjs $(APP_DIR)/$(_CONFIG_DIR)/commitlint.dist.mjs,js)#v #~~ path to `commitlint` config
 COMMITLINT_RANGE  ?= $(if $(_CI_RANGE_START),$(_CI_RANGE_START)..HEAD)#vv #~~ commit range to lint, as `<from>..<to>`, read from GitHub and GitLab CI
 COMMITLINT_SOURCE ?= $(if $(COMMITLINT_RANGE),--from $(word 1,$(_COMMITLINT_PARTS)) --to $(or $(word 2,$(_COMMITLINT_PARTS)),HEAD),$(if $(wildcard $(CURDIR)/.git/COMMIT_EDITMSG),--edit,--last))#vv #~~ which messages `commitlint` reads
@@ -3758,7 +3776,7 @@ endif # /commitlint
 
 ifneq ($(_HAS_ESLINT),) # eslint
 
-ESLINT                ?= $(BUN) $(BUN_FLAGS) x eslint#v #~~ command that runs `eslint`
+ESLINT                ?= $(JS_EXEC) eslint#v #~~ command that runs `eslint`
 ESLINT_CONFIG         ?= $(call _config,$(APP_DIR)/$(_CONFIG_DIR)/eslint.ts $(APP_DIR)/$(_CONFIG_DIR)/eslint.mjs $(APP_DIR)/$(_CONFIG_DIR)/eslint.dist.mjs,js)#v #~~ path to `eslint` config
 ESLINT_CACHE          ?= $(APP_DIR)/$(_CACHE_DIR)/eslint.cache.json#v #~~ path to the `eslint` cache
 ESLINT_FLAGS          ?= --max-warnings 0 $(if $(_IS_DEBUG),--debug) $(if $(_IS_NO_COLOR),--no-color)#v #~~ additional flags passed to `eslint`
@@ -3815,7 +3833,7 @@ endif # /eslint
 
 ifneq ($(_HAS_MARKDOWNLINT),) # markdownlint
 
-MARKDOWNLINT            ?= $(BUN) $(BUN_FLAGS) x markdownlint-cli2#v #~~ command that runs `markdownlint-cli2`
+MARKDOWNLINT            ?= $(JS_EXEC) markdownlint-cli2#v #~~ command that runs `markdownlint-cli2`
 MARKDOWNLINT_CONFIG     ?= $(call _config,$(APP_DIR)/$(_CONFIG_DIR)/markdownlint.mjs $(APP_DIR)/$(_CONFIG_DIR)/markdownlint.dist.mjs,js)#v #~~ path to `markdownlint` config
 MARKDOWNLINT_GLOB       ?= $(call _brace_glob,$(MARKDOWNLINT_EXTENSIONS))#vv #~~ files `markdownlint` looks at
 MARKDOWNLINT_FLAGS      ?= #v #~~ additional flags passed to `markdownlint-cli2`
@@ -3847,7 +3865,7 @@ endif # /markdownlint
 
 ifneq ($(_HAS_STYLELINT),) # stylelint
 
-STYLELINT        ?= $(BUN) $(BUN_FLAGS) x stylelint#v #~~ command that runs `stylelint`
+STYLELINT        ?= $(JS_EXEC) stylelint#v #~~ command that runs `stylelint`
 STYLELINT_CONFIG ?= $(call _config,$(APP_DIR)/$(_CONFIG_DIR)/stylelint.mjs $(APP_DIR)/$(_CONFIG_DIR)/stylelint.dist.mjs,js)#v #~~ path to `stylelint` config
 STYLELINT_GLOB   ?= $(call _brace_glob,$(STYLELINT_EXTENSIONS))#vv #~~ files `stylelint` looks at
 STYLELINT_CACHE  ?= $(APP_DIR)/$(_CACHE_DIR)/stylelint.cache.json#v #~~ path to the `stylelint` cache
@@ -3904,7 +3922,7 @@ endif # /stylelint
 
 ifneq ($(_HAS_TYPESCRIPT),) # typescript
 
-TYPESCRIPT            ?= $(BUN) $(BUN_FLAGS) x tsc#v #~~ command that runs `tsc`
+TYPESCRIPT            ?= $(JS_EXEC) tsc#v #~~ command that runs `tsc`
 TYPESCRIPT_CONFIG     ?= $(APP_DIR)/tsconfig.json#v #~~ path to the `tsc` project
 TYPESCRIPT_FLAGS      ?= --noEmit $(if $(_IS_DEBUG),--extendedDiagnostics)#v #~~ additional flags passed to `tsc`
 TYPESCRIPT_EXTENSIONS ?= $(_TYPESCRIPT_EXTENSIONS)#vv #~~ extensions `tsc` type checks
@@ -3936,7 +3954,7 @@ endif # /typescript
 
 ifneq ($(_HAS_VITEST),) # vitest
 
-VITEST            ?= $(BUN) $(BUN_FLAGS) x vitest#v #~~ command that runs `vitest`
+VITEST            ?= $(JS_EXEC) vitest#v #~~ command that runs `vitest`
 unexport VITEST    # NOTICE: Vitest sets this to mark its own runs
 VITEST_CONFIG     ?= $(call _config,$(APP_DIR)/$(_CONFIG_DIR)/vitest.ts $(APP_DIR)/$(_CONFIG_DIR)/vitest.mjs $(APP_DIR)/$(_CONFIG_DIR)/vitest.dist.mjs,js)#v #~~ path to `vitest` config
 VITEST_EXTENSIONS ?= $(_VITEST_EXTENSIONS)#vv #~~ extensions `vitest` runs tests from

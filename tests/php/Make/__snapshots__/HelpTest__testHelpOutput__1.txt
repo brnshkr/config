@@ -539,6 +539,7 @@ Available commands:
 +    SHELL                      :=  $(if $(filter-out default,$(origin SHELL)),$(SH… (shell the recipes run in)
 +    PHP                        ?=  $(RUN) php                                       (command that runs php)
 +    NODE                       ?=  node                                             (command that runs node)
++    JS_EXEC                    ?=  $(if $(_HAS_BUN),$(BUN) $(BUN_FLAGS) x,$(RUN) $… (command that runs a JavaScript tool, picked from packageManager or the lock file)
 +    DOCKER                     ?=  docker                                           (command that runs docker)
 +    DOCKER_COMPOSE             ?=  $(DOCKER) compose                                (command that runs compose)
 +   utilities
@@ -1157,6 +1158,7 @@ Available commands:
     [36mSHELL                    [0m  [90m:=  $(if $(filter-out default,$(origin SHELL)),$(SH… (shell the recipes run in)[0m
     [36mPHP                      [0m  [90m?=  $(RUN) php                                       (command that runs [35mphp[0m[90m)[0m
     [36mNODE                     [0m  [90m?=  node                                             (command that runs [35mnode[0m[90m)[0m
+    [36mJS_EXEC                  [0m  [90m?=  $(if $(_HAS_BUN),$(BUN) $(BUN_FLAGS) x,$(RUN) $… (command that runs a JavaScript tool, picked from [35mpackageManager[0m[90m or the lock file)[0m
     [36mDOCKER                   [0m  [90m?=  docker                                           (command that runs [35mdocker[0m[90m)[0m
     [36mDOCKER_COMPOSE           [0m  [90m?=  $(DOCKER) compose                                (command that runs [35mcompose[0m[90m)[0m
    [35mutilities[0m
@@ -1526,6 +1528,7 @@ Available commands:
     [32mSHELL                    [0m  [0m:=  $(if $(filter-out default,$(origin SHELL)),$(SH… (shell the recipes run in)[0m
     [32mPHP                      [0m  [0m?=  $(RUN) php                                       (command that runs [33mphp[0m[0m)[0m
     [32mNODE                     [0m  [0m?=  node                                             (command that runs [33mnode[0m[0m)[0m
+    [32mJS_EXEC                  [0m  [0m?=  $(if $(_HAS_BUN),$(BUN) $(BUN_FLAGS) x,$(RUN) $… (command that runs a JavaScript tool, picked from [33mpackageManager[0m[0m or the lock file)[0m
     [32mDOCKER                   [0m  [0m?=  docker                                           (command that runs [33mdocker[0m[0m)[0m
     [32mDOCKER_COMPOSE           [0m  [0m?=  $(DOCKER) compose                                (command that runs [33mcompose[0m[0m)[0m
    [33mutilities[0m

@@ -56,10 +56,29 @@ final class ToolsTest extends TestCase
 
     public function testEveryBunToolRunsItsBinaryRatherThanAScriptOfTheSameName(): void
     {
-        $help = $this->runMake(['help', 'resolve', 'v'], directory: __DIR__ . '/../Fixtures/Make/Bun');
+        $filesystem = new Filesystem();
+        $helps      = ['bun --bun x' => $this->runMake(['help', 'resolve', 'v'], directory: __DIR__ . '/../Fixtures/Make/Bun')];
 
-        foreach (['commitlint', 'eslint', 'markdownlint-cli2', 'stylelint', 'tsc', 'vitest'] as $binary) {
-            self::assertStringContainsString('bun --bun x ' . $binary . ' ', $help);
+        foreach ([
+            'yarn exec'        => ['yarn.lock' => ''],
+            'pnpm exec'        => ['package.json' => '{"packageManager": "pnpm@1.0.0"}', 'yarn.lock' => ''],
+            'npm exec --no --' => ['package-lock.json' => '{}'],
+        ] as $runner => $files) {
+            $directory = $this->createFixtureCopy(__DIR__ . '/../Fixtures/Make/Bun');
+
+            foreach ($files as $name => $contents) {
+                $filesystem->dumpFile($directory . '/' . $name, $contents);
+            }
+
+            $helps[$runner] = $this->runMake(['help', 'resolve', 'vvv'], directory: $directory);
+
+            self::assertStringNotContainsString('bun-pack', $helps[$runner]);
+        }
+
+        foreach ($helps as $runner => $help) {
+            foreach (['commitlint', 'eslint', 'markdownlint-cli2', 'stylelint', 'tsc', 'vitest'] as $binary) {
+                self::assertStringContainsString($runner . ' ' . $binary . ' ', $help);
+            }
         }
     }
 

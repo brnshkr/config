@@ -311,10 +311,17 @@ final class ConfigsTest extends TestCase
         $filesystem->remove($configsDirectory . '/.env');
         $this->runMake(['configs', 'bunfig.toml', 'composer.json'], directory: $configsDirectory);
 
+        $defaultBunfig = $filesystem->readFile($configsDirectory . '/bunfig.toml');
+
+        $filesystem->remove($configsDirectory . '/bunfig.toml');
+        $filesystem->dumpFile($configsDirectory . '/yarn.lock', '');
+        $this->runMake(['configs'], directory: $configsDirectory);
+
         self::assertStringNotContainsString('minimumReleaseAge', $emptyBunfig);
         self::assertStringEndsWith("  \"name\": \"acme/configs\"\n}\n", $emptyManifest);
         self::assertStringContainsString("\nminimumReleaseAge = 1209600\n", $changedBunfig);
-        self::assertStringContainsString("\nminimumReleaseAge = 604800\n", $filesystem->readFile($configsDirectory . '/bunfig.toml'));
+        self::assertStringContainsString("\nminimumReleaseAge = 604800\n", $defaultBunfig);
+        self::assertFileDoesNotExist($configsDirectory . '/bunfig.toml');
         self::assertFileEquals(self::CONFIGS_DIRECTORY . '/composer.json', $configsDirectory . '/composer.json');
     }
 
