@@ -2,6 +2,10 @@
 
 exports[`html rules read what twig renders 1`] = `
 {
+  "a bundle template": [
+    "File ignored because of a matching ignore pattern. Use "--no-ignore" to disable file ignore settings or use "--no-warn-ignored" to suppress this warning.",
+  ],
+  "a mail template": [],
   "an alt after a nested call": [],
   "an alt attrs() renders": [],
   "an alt merged into the attributes": [],

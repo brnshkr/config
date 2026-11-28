@@ -898,6 +898,12 @@ const skipSelectTag: ReportRewrite = (descriptor, context) => (findReportedTag(d
   ? undefined
   : descriptor);
 
+const isDoctypeValue = (node: Maybe<HtmlNode>): boolean => node?.type === 'DoctypeAttributeValue';
+
+const skipDoctypeValues: ReportRewrite = (descriptor) => (('node' in descriptor && isDoctypeValue(descriptor.node))
+  ? undefined
+  : descriptor);
+
 const indentAttributes: ReportRewrite = (descriptor, context) => {
   // eslint-disable-next-line ts/no-unsafe-type-assertion -- Wrapped rules only report on tags
   const tag = <Maybe<HtmlTag>><unknown>findReportedTag(descriptor, context);
@@ -940,6 +946,7 @@ const RULE_PATCHES = <const>{
   ...objectFromEntries(ATTRIBUTE_PRESENCE_RULES.map((ruleName) => <const>[ruleName, patchAttributePresenceRule])),
   'attrs-newline': (rule) => rewriteRuleReports(rule, indentAttributes),
   'no-restricted-attr-values': (rule) => rewriteRuleReports(rule, skipSelectTag),
+  lowercase: (rule) => rewriteRuleReports(rule, skipDoctypeValues),
 } satisfies Record<string, (rule: RuleDefinition) => RuleDefinition>;
 
 const PATCHED_RULES = new WeakSet<object>();

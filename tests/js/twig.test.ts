@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { ESLint } from 'eslint';
@@ -32,6 +33,7 @@ interface ScenarioResult {
 }
 
 const TEMPLATE_PATH = path.join(process.cwd(), 'templates/acme-card.html.twig');
+const FIXTURES_DIRECTORY = path.join(process.cwd(), 'tests/js/fixtures/twig');
 const LONG_CLASSES = 'flex items-center justify-between gap-4 rounded-lg border p-4 text-sm font-medium shadow-sm transition-colors';
 
 const PROJECT_FUNCTIONS = [
@@ -99,10 +101,24 @@ const HTML_SCENARIOS = {
     path: 'templates/acme-card.html.twig',
     template: '<img decoding="async" loading="lazy" {{ attrs({ title: \'acme.logo\'|trans({ \'%alt%\': 1 }, \'acme\') }) }}>\n',
   },
+  'a bundle template': {
+    path: 'templates/bundles/AcmeUserBundle/page.html.twig',
+    template: '<img src="acme.png">\n',
+  },
+  'a mail template': {
+    path: 'templates/emails/acme-welcome.html.twig',
+    template: await readFile(path.join(FIXTURES_DIRECTORY, 'acme-welcome.html.twig'), 'utf-8'),
+  },
 } satisfies Record<string, PathScenario>;
 
 const HTML_SCENARIO_RULES = new Set([
+  'html/lowercase',
+  'html/no-extra-spacing-tags',
+  'html/require-attrs',
+  'html/require-closing-tags',
   'html/require-img-alt',
+  'tailwind/no-unknown-classes',
+  'unicorn/prefer-https',
 ]);
 
 const createLinter = async (isFixing: boolean): Promise<ESLint> => new ESLint({

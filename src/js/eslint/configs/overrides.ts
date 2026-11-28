@@ -2,6 +2,7 @@
  * @internal @brnshkr/config/eslint
  */
 
+import { REQUIRED_ATTRIBUTES } from '#eslint/configs/html.ts';
 import { getTypeAwareIgnores } from '#eslint/configs/typescript.ts';
 import { FILE_NAMES_TO_IGNORE, getNameReplacements } from '#eslint/configs/unicorn.ts';
 import { MAIN_SCOPES, SUB_SCOPES } from '#eslint/types/scopes.ts';
@@ -16,6 +17,7 @@ import {
   GLOB_HTML_FILES,
   GLOB_HTML_TWIG,
   GLOB_JSDOC_EXPRESSION_FILES,
+  GLOB_MAIL_DIRECTORIES,
   GLOB_MD_CODE_BLOCKS,
   GLOB_SCRIPT_FILES,
   GLOB_STYLELINT_CONFIG,
@@ -431,7 +433,7 @@ const buildHtmlOverrides = (): Config[] => (isModuleEnabled(MODULES.html)
   ? [
     {
       name: buildConfigName(MAIN_SCOPES.OVERRIDES, `${MAIN_SCOPES.HTML}/template-bundles`),
-      ignores: [`**/templates/bundles/*/*/${GLOB_HTML_TWIG}`],
+      ignores: [`**/templates/bundles/*/${GLOB_HTML_TWIG}`],
     },
     {
       name: buildConfigName(MAIN_SCOPES.OVERRIDES, `${MAIN_SCOPES.HTML}/templates`),
@@ -449,12 +451,16 @@ const buildHtmlOverrides = (): Config[] => (isModuleEnabled(MODULES.html)
     },
     {
       name: buildConfigName(MAIN_SCOPES.OVERRIDES, `${MAIN_SCOPES.HTML}/mails`),
-      files: GLOB_TEMPLATE_FILES.map((glob) => `**/{email,emails,mail,mails}/${glob}`),
+      files: GLOB_TEMPLATE_FILES.map((glob) => `${GLOB_MAIL_DIRECTORIES}/${glob}`),
       rules: {
         'html/head-order': 'off',
         'html/no-inline-styles': 'off',
         'html/no-obsolete-attrs': 'off',
         'html/no-obsolete-tags': 'off',
+        'html/require-attrs': [
+          'error',
+          ...REQUIRED_ATTRIBUTES.filter((requirement) => requirement.attr !== 'decoding' && requirement.attr !== 'loading'),
+        ],
         'html/use-baseline': 'off',
       },
     },
@@ -466,6 +472,13 @@ const buildHtmlOverrides = (): Config[] => (isModuleEnabled(MODULES.html)
           rules: {
             'html/class-spacing': 'off',
             'html/no-duplicate-class': 'off',
+          },
+        } satisfies Config,
+        {
+          name: buildConfigName(MAIN_SCOPES.OVERRIDES, `${MAIN_SCOPES.TAILWIND}/mails`),
+          files: GLOB_TEMPLATE_FILES.map((glob) => `${GLOB_MAIL_DIRECTORIES}/${glob}`),
+          rules: {
+            'tailwind/no-unknown-classes': 'off',
           },
         } satisfies Config,
       ]

@@ -36,6 +36,7 @@ export const GLOB_TWIG_CLASS_BLOCKS = '**/*.twig/*.classes.js';
 export const GLOB_MD_CODE_BLOCKS = `${GLOB_MD}/**`;
 export const GLOB_EXAMPLES = String.raw`**/*.md/\*.[jt]s?(x)`;
 export const GLOB_STYLELINT_CONFIG = '**/?(.)stylelint*.?(c|m)[jt]s';
+export const GLOB_MAIL_DIRECTORIES = '**/{email,emails,mail,mails}';
 
 export const GLOB_JSDOC_EXPRESSION_FILES = <const>[
   String.raw`**/*.jsdoc-defaults.md/\*.js`,
