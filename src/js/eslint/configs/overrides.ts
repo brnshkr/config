@@ -210,27 +210,31 @@ const buildUnicornOverrides = (): Config[] => (isModuleEnabled(MODULES.unicorn)
         ],
       },
     },
-    {
-      name: buildConfigName(MAIN_SCOPES.OVERRIDES, `${MAIN_SCOPES.UNICORN}/template-bundles`),
-      files: [`**/templates/bundles/${GLOB_HTML_TWIG}`],
-      rules: {
-        'unicorn/filename-case': 'off',
-      },
-    },
-    {
-      name: buildConfigName(MAIN_SCOPES.OVERRIDES, `${MAIN_SCOPES.UNICORN}/template-components`),
-      files: [`**/templates/components/${GLOB_HTML_TWIG}`],
-      rules: {
-        'unicorn/filename-case': [
-          'error',
-          {
-            case: 'pascalCase',
-            directoryRoots: ['templates/components'],
-            ignore: FILE_NAMES_TO_IGNORE,
+    ...(isModuleEnabled(MODULES.html)
+      ? [
+        {
+          name: buildConfigName(MAIN_SCOPES.OVERRIDES, `${MAIN_SCOPES.UNICORN}/template-bundles`),
+          files: [`**/templates/bundles/${GLOB_HTML_TWIG}`],
+          rules: {
+            'unicorn/filename-case': 'off',
           },
-        ],
-      },
-    },
+        } satisfies Config,
+        {
+          name: buildConfigName(MAIN_SCOPES.OVERRIDES, `${MAIN_SCOPES.UNICORN}/template-components`),
+          files: [`**/templates/components/${GLOB_HTML_TWIG}`],
+          rules: {
+            'unicorn/filename-case': [
+              'error',
+              {
+                case: 'pascalCase',
+                directoryRoots: ['templates/components'],
+                ignore: FILE_NAMES_TO_IGNORE,
+              },
+            ],
+          },
+        } satisfies Config,
+      ]
+      : []),
     {
       name: buildConfigName(MAIN_SCOPES.OVERRIDES, `${MAIN_SCOPES.UNICORN}/stylelint`),
       files: [GLOB_STYLELINT_CONFIG],
