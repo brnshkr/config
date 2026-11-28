@@ -17,10 +17,13 @@ use PHPStan\Analyser\Scope;
 use PHPStan\Node\VirtualNode;
 use PHPStan\Rules\IdentifierRuleError;
 use PHPStan\Rules\Rule;
+use PHPStan\Rules\RuleErrorBuilder;
 
 use function array_filter;
 use function array_map;
 use function array_values;
+use function count;
+use function lcfirst;
 use function sprintf;
 
 /**
@@ -85,10 +88,13 @@ final readonly class TagDescriptionRule implements Rule
             return [];
         }
 
+        $tags      = self::getDocTags($doc->getText());
+        $fixedText = self::getFixedDocText($doc->getText(), $tags);
+
         return array_values(array_filter(
             array_map(
-                static fn (array $tag): ?IdentifierRuleError => self::checkTag($tag, $doc->getStartLine()),
-                self::getDocTags($doc->getText()),
+                static fn (array $tag): ?IdentifierRuleError => self::checkTag($tag, $doc->getStartLine(), $node, $fixedText),
+                $tags,
             ),
             static fn (?IdentifierRuleError $identifierRuleError): bool => $identifierRuleError instanceof IdentifierRuleError,
         ));
@@ -97,32 +103,115 @@ final readonly class TagDescriptionRule implements Rule
     /**
      * @param DocTag $tag
      */
-    private static function checkTag(array $tag, int $docLine): ?IdentifierRuleError
+    private static function checkTag(array $tag, int $docLine, Param|Stmt $node, ?string $fixedText): ?IdentifierRuleError
     {
-        if (Str::isEmpty($tag['description'])) {
+        $problem = self::getProblem($tag['kind'], $tag['description']);
+
+        if ($problem === null) {
             return null;
         }
 
-        $isDashed = Str::startsWith($tag['description'], '-');
-        $prose    = $isDashed ? Str::trim($tag['description'], '- ', 'start') : $tag['description'];
+        $ruleErrorBuilder = RuleErrorBuilder::message(sprintf('The `%s` description %s.', $tag['tag'], $problem))
+            ->identifier(self::getIdentifier())
+            ->line($docLine + $tag['startLine'] - 1)
+        ;
 
-        $isWordMissing = $tag['kind'] === 'throws' && !Str::startsWithAny(
+        if ($fixedText !== null && self::getFixedDescription($tag) !== null) {
+            $ruleErrorBuilder->fixNode($node, static function (Param|Stmt $fixedNode) use ($fixedText): Param|Stmt {
+                $fixedNode->setDocComment(new Doc($fixedText));
+
+                return $fixedNode;
+            });
+        }
+
+        return $ruleErrorBuilder->build();
+    }
+
+    /**
+     * @param DocTag['kind'] $kind
+     */
+    private static function getProblem(string $kind, string $description): ?string
+    {
+        if (Str::isEmpty($description)) {
+            return null;
+        }
+
+        $isDashed = Str::startsWith($description, '-');
+        $prose    = $isDashed ? Str::trim($description, '- ', 'start') : $description;
+
+        $isWordMissing = $kind === 'throws' && !Str::startsWithAny(
             $prose,
             array_map(static fn (string $word): string => $word . ' ', self::THROWS_DESCRIPTION_WORDS),
         );
 
-        $isSentence = Str::match($prose, '/^\p{Lu}[\s\p{Ll}]/') !== [] || Str::endsWith($prose, '.');
-
-        $problem = match (true) {
-            $isDashed !== self::DESCRIPTION_DASHES[$tag['kind']] => $isDashed ? 'takes no leading dash' : 'needs a leading dash',
-            Str::isEmpty($prose)                                 => null,
-            $isWordMissing                                       => sprintf('starts with %s', Str::joinAsQuotedList(self::THROWS_DESCRIPTION_WORDS, 'disjunction', '`')),
-            $isSentence                                          => 'starts lowercase and ends without a period',
-            default                                              => null,
+        return match (true) {
+            $isDashed !== self::DESCRIPTION_DASHES[$kind] => $isDashed ? 'takes no leading dash' : 'needs a leading dash',
+            Str::isEmpty($prose)                          => null,
+            $isWordMissing                                => sprintf('starts with %s', Str::joinAsQuotedList(self::THROWS_DESCRIPTION_WORDS, 'disjunction', '`')),
+            self::isSentence($prose)                      => 'starts lowercase and ends without a period',
+            default                                       => null,
         };
+    }
 
-        return $problem === null
-            ? null
-            : self::buildRuleError(sprintf('The `%s` description %s.', $tag['tag'], $problem), $docLine + $tag['line'] - 1);
+    private static function isSentence(string $prose): bool
+    {
+        return self::startsAsSentence($prose) || Str::endsWith($prose, '.');
+    }
+
+    private static function startsAsSentence(string $prose): bool
+    {
+        return Str::match($prose, '/^\p{Lu}[\s\p{Ll}]/') !== [];
+    }
+
+    /**
+     * @param DocTag $tag
+     */
+    private static function getFixedDescription(array $tag): ?string
+    {
+        $prose = Str::trim(Str::trim($tag['description'], '- ', 'start'), '.', 'end');
+
+        if (self::startsAsSentence($prose)) {
+            $prose = lcfirst($prose);
+        }
+
+        $description = (self::DESCRIPTION_DASHES[$tag['kind']] ? '- ' : '') . $prose;
+
+        return Str::isEmpty($prose) || self::getProblem($tag['kind'], $description) !== null ? null : $description;
+    }
+
+    /**
+     * @param list<DocTag> $tags
+     */
+    private static function getFixedDocText(string $docText, array $tags): ?string
+    {
+        $lines = Str::split($docText, "\n");
+
+        foreach ($tags as $tag) {
+            $fixedDescription = self::getProblem($tag['kind'], $tag['description']) === null
+                ? null
+                : self::getFixedDescription($tag);
+
+            if ($fixedDescription === null) {
+                continue;
+            }
+
+            $descriptionLines = Str::split($tag['description'], "\n");
+            $fixedLines       = Str::split($fixedDescription, "\n");
+            $lastIndex        = count($descriptionLines) - 1;
+
+            foreach ([0 => $tag['startLine'] - 1, $lastIndex => $tag['endLine'] - 1] as $index => $lineIndex) {
+                $line            = Str::trim($lines[$lineIndex] ?? '', " \t\r", 'end');
+                $descriptionLine = Str::trim($descriptionLines[$index] ?? '');
+                $fixedLine       = $fixedLines[$index] ?? null;
+
+                if ($fixedLine === null || Str::isEmpty($descriptionLine) || !Str::endsWith($line, $descriptionLine)) {
+                    return null;
+                }
+
+                $lines[$lineIndex] = Str::trimSuffix($line, $descriptionLine) . Str::trim($fixedLine);
+            }
+        }
+
+        return Str::join($lines, "\n");
     }
 }

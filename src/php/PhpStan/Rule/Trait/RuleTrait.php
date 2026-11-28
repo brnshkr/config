@@ -50,7 +50,8 @@ use function sprintf;
  *     tag: string,
  *     name: string,
  *     description: string,
- *     line: int,
+ *     startLine: int,
+ *     endLine: int,
  * }
  */
 trait RuleTrait
@@ -110,6 +111,7 @@ trait RuleTrait
         foreach ($phpDocParser->parse(new TokenIterator(new Lexer($parserConfig)->tokenize($docText)))->getTags() as $phpDocTagNode) {
             $value     = $phpDocTagNode->value;
             $startLine = $phpDocTagNode->getAttribute(Attribute::START_LINE);
+            $endLine   = $phpDocTagNode->getAttribute(Attribute::END_LINE);
 
             $describedTag = match (true) {
                 $value instanceof ParamTagValueNode,
@@ -130,7 +132,8 @@ trait RuleTrait
                 'tag'         => $phpDocTagNode->name,
                 'name'        => $describedTag[1],
                 'description' => Str::trim($describedTag[2]),
-                'line'        => is_int($startLine) ? $startLine : 1,
+                'startLine'   => is_int($startLine) ? $startLine : 1,
+                'endLine'     => is_int($endLine) ? $endLine : 1,
             ];
         }
 

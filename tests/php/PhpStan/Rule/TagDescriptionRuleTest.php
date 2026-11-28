@@ -30,6 +30,14 @@ final class TagDescriptionRuleTest extends AbstractRuleTestCase
         $this->assertIssuesReported(__DIR__ . '/../../Fixtures/PhpStan/Rule/TagDescription/Docblocks.php');
     }
 
+    public function testTheFixRewritesEveryFixableDescription(): void
+    {
+        $this->fix(
+            __DIR__ . '/../../Fixtures/PhpStan/Rule/TagDescription/Fix.php',
+            __DIR__ . '/../../Fixtures/PhpStan/Rule/TagDescription/Fix.fixed.php',
+        );
+    }
+
     #[Override]
     protected function getRule(): Rule
     {
