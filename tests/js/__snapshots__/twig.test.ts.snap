@@ -1,5 +1,16 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
+exports[`html rules read what twig renders 1`] = `
+{
+  "an alt after a nested call": [],
+  "an alt attrs() renders": [],
+  "an alt merged into the attributes": [],
+  "no alt at all": [
+    "1:1 html/require-img-alt",
+  ],
+}
+`;
+
 exports[`twig function classes 1`] = `
 {
   "a class string spanning lines": {

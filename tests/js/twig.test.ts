@@ -15,15 +15,20 @@ import { objectEntries, objectFromEntries } from '#shared/utils/object.ts';
 
 import type { Linter } from 'eslint';
 import type { TwigFunction } from '#eslint/types/options.ts';
+import type { Maybe } from '#shared/types/core.ts';
 
 interface Scenario {
   readonly template: string;
 }
 
+interface PathScenario extends Scenario {
+  readonly path: string;
+}
+
 interface ScenarioResult {
-  readonly block: string | undefined;
-  readonly messages: Pick<Linter.LintMessage, 'column' | 'line' | 'message' | 'ruleId'>[] | undefined;
-  readonly output: string | undefined;
+  readonly block: Maybe<string>;
+  readonly messages: Maybe<Pick<Linter.LintMessage, 'column' | 'line' | 'message' | 'ruleId'>[]>;
+  readonly output: Maybe<string>;
 }
 
 const TEMPLATE_PATH = path.join(process.cwd(), 'templates/acme-card.html.twig');
@@ -76,6 +81,29 @@ const SCENARIOS = {
     template: '<div class="flex"></div>\n',
   },
 } satisfies Record<string, Scenario>;
+
+const HTML_SCENARIOS = {
+  'an alt attrs() renders': {
+    path: 'templates/acme-card.html.twig',
+    template: '<img decoding="async" loading="lazy" {{ attrs({ alt: \'Acme\', src: \'acme.png\' }) }}>\n',
+  },
+  'an alt merged into the attributes': {
+    path: 'templates/acme-card.html.twig',
+    template: '<img decoding="async" loading="lazy" {{ attrs(attributes|merge({ alt: \'Acme\' })) }}>\n',
+  },
+  'an alt after a nested call': {
+    path: 'templates/acme-card.html.twig',
+    template: '<img decoding="async" loading="lazy" {{ attrs({ title: \'acme.logo\'|trans({}, \'acme\'), alt: \'Acme\' }) }}>\n',
+  },
+  'no alt at all': {
+    path: 'templates/acme-card.html.twig',
+    template: '<img decoding="async" loading="lazy" {{ attrs({ title: \'acme.logo\'|trans({ \'%alt%\': 1 }, \'acme\') }) }}>\n',
+  },
+} satisfies Record<string, PathScenario>;
+
+const HTML_SCENARIO_RULES = new Set([
+  'html/require-img-alt',
+]);
 
 const createLinter = async (isFixing: boolean): Promise<ESLint> => new ESLint({
   fix: isFixing,
@@ -161,6 +189,41 @@ test('twig function classes', async () => {
   };
 
   const results = await Promise.all(objectEntries(SCENARIOS).map(async ([name, scenario]) => lintScenario(
+    name,
+    scenario,
+  )));
+
+  expect(objectFromEntries(results)).toMatchSnapshot();
+});
+
+test('html rules read what twig renders', async () => {
+  vi.stubEnv('CI', '');
+
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
+
+  const linter = await createLinter(false);
+
+  type HtmlScenarioResult = [string, Maybe<string[]>];
+
+  const lintHtmlScenario = async (name: string, scenario: PathScenario): Promise<HtmlScenarioResult> => {
+    const [result] = await linter.lintText(scenario.template, {
+      filePath: path.join(process.cwd(), scenario.path),
+    });
+
+    return [
+      name,
+      result?.messages
+        .map((message) => <const>[message.ruleId ?? '', message])
+        .filter(([ruleId]) => ruleId === '' || HTML_SCENARIO_RULES.has(ruleId))
+        .map(([ruleId, message]) => (ruleId === ''
+          ? message.message
+          : `${String(message.line)}:${String(message.column)} ${ruleId}`)),
+    ];
+  };
+
+  const results = await Promise.all(objectEntries(HTML_SCENARIOS).map(async ([name, scenario]) => lintHtmlScenario(
     name,
     scenario,
   )));

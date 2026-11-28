@@ -651,11 +651,18 @@ const ATTRIBUTE_PRESENCE_RULES = <const>[
   'require-button-type',
   'require-content',
   'require-explicit-size',
+  'require-img-alt',
   'require-input-label',
   'require-lang',
 ];
 
-const createObjectEntryPattern = (): RegExp => /(?:^|,)\s*(?:'(?<singleQuotedKey>[^']*)'|"(?<doubleQuotedKey>[^"]*)"|(?<bareKey>[\w\-]+))\s*:\s*(?:(?:'(?<singleQuotedValue>[^']*)'|"(?<doubleQuotedValue>[^"]*)")(?=\s*(?:,|$)))?/gv;
+const CLOSING_BRACKETS = new Map([
+  ['(', ')'],
+  ['[', ']'],
+  ['{', '}'],
+]);
+
+const createObjectEntryPattern = (): RegExp => /^\s*(?:'(?<singleQuotedKey>[^']*)'|"(?<doubleQuotedKey>[^"]*)"|(?<bareKey>[\w\-]+))\s*:\s*(?:(?:'(?<singleQuotedValue>[^']*)'|"(?<doubleQuotedValue>[^"]*)")(?=\s*$))?/v;
 
 const findTag = (node: Maybe<HtmlNode>): Maybe<HtmlNode> => ((node === undefined || node.type === 'Tag')
   ? node
@@ -678,34 +685,132 @@ const findTemplateParts = (tag: Maybe<HtmlNode>): HtmlTemplatePart[] => tag
   ?.attributes
   ?.flatMap((attribute) => attribute.key?.parts?.filter((part) => part.type === 'Template') ?? []) ?? [];
 
+const findTopLevelIndexes = (
+  text: string,
+  start: number,
+  isWanted: (character: string, depth: number) => boolean,
+): number[] => {
+  const closingBrackets: string[] = [];
+  const indexes: number[] = [];
+  let quote: Maybe<string>;
+
+  for (let index = start; index < text.length; index += 1) {
+    const character = text.charAt(index);
+
+    if (quote !== undefined) {
+      if (character === '\\') {
+        index += 1;
+      } else if (character === quote) {
+        quote = undefined;
+      }
+
+      continue;
+    }
+
+    if (character === closingBrackets.at(-1)) {
+      closingBrackets.pop();
+    }
+
+    if (isWanted(character, closingBrackets.length)) {
+      indexes.push(index);
+    }
+
+    const closingBracket = CLOSING_BRACKETS.get(character);
+
+    if (character === '\'' || character === '"') {
+      quote = character;
+    } else if (closingBracket !== undefined) {
+      closingBrackets.push(closingBracket);
+    }
+  }
+
+  return indexes;
+};
+
+const readBracketContent = (text: string, openingIndex: number): Maybe<string> => {
+  const closingBracket = CLOSING_BRACKETS.get(text.charAt(openingIndex));
+
+  const [closingIndex] = findTopLevelIndexes(
+    text,
+    openingIndex,
+    (character, depth) => depth === 0 && character === closingBracket,
+  );
+
+  return (closingIndex === undefined || closingIndex === openingIndex)
+    ? undefined
+    : text.slice(openingIndex + 1, closingIndex);
+};
+
+const splitTopLevel = (text: string): string[] => {
+  const commaIndexes = findTopLevelIndexes(text, 0, (character, depth) => depth === 0 && character === ',');
+
+  return [-1, ...commaIndexes].map((commaIndex, position) => text.slice(commaIndex + 1, commaIndexes.at(position)));
+};
+
+const readCallObject = (argument: string): Maybe<string> => {
+  const mergePrefix = /^\s*[\w.]+\s*\|\s*merge\(/v.exec(argument)?.[0];
+
+  if (mergePrefix !== undefined) {
+    const mergeArgument = readBracketContent(argument, mergePrefix.length - 1);
+
+    return mergeArgument === undefined
+      ? undefined
+      : readCallObject(mergeArgument);
+  }
+
+  const objectPrefix = /^\s*\{/v.exec(argument)?.[0];
+
+  return objectPrefix === undefined
+    ? undefined
+    : readBracketContent(argument, objectPrefix.length - 1);
+};
+
 const readRenderedAttributes = (template: string): RenderedAttributes => {
   if (/^\{\{[\-~]?\s*attributes\s*[\-~]?\}\}$/v.test(template)) {
     return 'any';
   }
 
   const callObjects = template
-    .matchAll(/\b(?:attrs|attributes\.defaults)\(\s*\{(?<object>[^\}]*)\}/gv)
-    .map((call) => call.groups?.['object'] ?? '')
+    .matchAll(/\b(?:attrs|attributes\.defaults)\(/gv)
+    .flatMap((call) => {
+      const argument = readBracketContent(template, (call.index + call[0].length) - 1);
+
+      const callObject = argument === undefined
+        ? undefined
+        : readCallObject(argument);
+
+      return callObject === undefined
+        ? []
+        : [callObject];
+    })
     .toArray();
 
   if (callObjects.length === 0) {
     return 'unknown';
   }
 
-  return new Map(callObjects.flatMap((callObject) => callObject
-    .matchAll(createObjectEntryPattern())
-    .map((entry) => {
-      const {
-        singleQuotedKey,
-        doubleQuotedKey,
-        bareKey = '',
-        singleQuotedValue,
-        doubleQuotedValue,
-      } = entry.groups ?? {};
+  return new Map(callObjects.flatMap((callObject) => splitTopLevel(callObject).flatMap((entry) => {
+    const groups = createObjectEntryPattern().exec(entry)?.groups;
 
-      return <const>[singleQuotedKey ?? doubleQuotedKey ?? bareKey, singleQuotedValue ?? doubleQuotedValue];
-    })
-    .toArray()));
+    if (groups === undefined) {
+      return [];
+    }
+
+    const {
+      singleQuotedKey,
+      doubleQuotedKey,
+      bareKey = '',
+      singleQuotedValue,
+      doubleQuotedValue,
+    } = groups;
+
+    return [
+      <const>[
+        singleQuotedKey ?? doubleQuotedKey ?? bareKey,
+        singleQuotedValue ?? doubleQuotedValue,
+      ],
+    ];
+  })));
 };
 
 const addTemplateAttributes = (node: Rule.Node, text: string): Rule.Node => {
@@ -826,11 +931,13 @@ const indentAttributes: ReportRewrite = (descriptor, context) => {
   };
 };
 
+const patchAttributePresenceRule = (rule: RuleDefinition): RuleDefinition => rewriteRuleReports(
+  withTemplateAttributes(rule),
+  skipUnresolvedTemplates,
+);
+
 const RULE_PATCHES = <const>{
-  ...objectFromEntries(ATTRIBUTE_PRESENCE_RULES.map((ruleName) => <const>[
-    ruleName,
-    (rule: RuleDefinition): RuleDefinition => rewriteRuleReports(withTemplateAttributes(rule), skipUnresolvedTemplates),
-  ])),
+  ...objectFromEntries(ATTRIBUTE_PRESENCE_RULES.map((ruleName) => <const>[ruleName, patchAttributePresenceRule])),
   'attrs-newline': (rule) => rewriteRuleReports(rule, indentAttributes),
   'no-restricted-attr-values': (rule) => rewriteRuleReports(rule, skipSelectTag),
 } satisfies Record<string, (rule: RuleDefinition) => RuleDefinition>;
