@@ -24,7 +24,7 @@ use Symfony\Component\EventDispatcher\EventSubscriberInterface;
  * ```php
  * use Brnshkr\Config\PhpStan;
  *
- * PhpStan::configurePhpAtTest(SubscriberTest::class, ['root' => 'Acme']);
+ * PhpStan::configurePhpAtTest(SubscriberTest::class, ['roots' => ['Acme']]);
  * ```
  */
 final readonly class SubscriberTest

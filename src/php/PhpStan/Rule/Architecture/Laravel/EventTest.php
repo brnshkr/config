@@ -24,7 +24,7 @@ use PHPat\Test\PHPat;
  * ```php
  * use Brnshkr\Config\PhpStan;
  *
- * PhpStan::configurePhpAtTest(EventTest::class, ['root' => 'Acme']);
+ * PhpStan::configurePhpAtTest(EventTest::class, ['roots' => ['Acme']]);
  * ```
  */
 final readonly class EventTest

@@ -23,7 +23,7 @@ use PHPat\Test\Builder\BuildStep;
  * ```php
  * use Brnshkr\Config\PhpStan;
  *
- * PhpStan::configurePhpAtTest(ScopeTest::class, ['root' => 'Acme']);
+ * PhpStan::configurePhpAtTest(ScopeTest::class, ['roots' => ['Acme']]);
  * ```
  */
 final readonly class ScopeTest

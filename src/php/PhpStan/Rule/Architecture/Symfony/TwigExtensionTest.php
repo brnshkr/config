@@ -24,7 +24,7 @@ use Twig\Extension\AbstractExtension;
  * ```php
  * use Brnshkr\Config\PhpStan;
  *
- * PhpStan::configurePhpAtTest(TwigExtensionTest::class, ['root' => 'Acme']);
+ * PhpStan::configurePhpAtTest(TwigExtensionTest::class, ['roots' => ['Acme']]);
  * ```
  */
 final readonly class TwigExtensionTest

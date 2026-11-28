@@ -23,7 +23,7 @@ use PHPat\Test\Builder\BuildStep;
  * ```php
  * use Brnshkr\Config\PhpStan;
  *
- * PhpStan::configurePhpAtTest(NotificationTest::class, ['root' => 'Acme']);
+ * PhpStan::configurePhpAtTest(NotificationTest::class, ['roots' => ['Acme']]);
  * ```
  */
 final readonly class NotificationTest

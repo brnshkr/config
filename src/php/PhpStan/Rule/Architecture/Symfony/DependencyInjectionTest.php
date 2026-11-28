@@ -30,7 +30,7 @@ use Symfony\Component\DependencyInjection\Extension\Extension;
  * ```php
  * use Brnshkr\Config\PhpStan;
  *
- * PhpStan::configurePhpAtTest(DependencyInjectionTest::class, ['root' => 'Acme']);
+ * PhpStan::configurePhpAtTest(DependencyInjectionTest::class, ['roots' => ['Acme']]);
  * ```
  */
 final readonly class DependencyInjectionTest

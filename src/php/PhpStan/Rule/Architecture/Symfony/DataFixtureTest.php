@@ -23,7 +23,7 @@ use PHPat\Test\Builder\BuildStep;
  * ```php
  * use Brnshkr\Config\PhpStan;
  *
- * PhpStan::configurePhpAtTest(DataFixtureTest::class, ['root' => 'Acme']);
+ * PhpStan::configurePhpAtTest(DataFixtureTest::class, ['roots' => ['Acme']]);
  * ```
  */
 final readonly class DataFixtureTest

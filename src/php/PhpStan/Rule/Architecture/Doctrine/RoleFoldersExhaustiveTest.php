@@ -23,7 +23,7 @@ use PHPat\Test\Builder\BuildStep;
  * ```php
  * use Brnshkr\Config\PhpStan;
  *
- * PhpStan::configurePhpAtTest(RoleFoldersExhaustiveTest::class, ['root' => 'Acme']);
+ * PhpStan::configurePhpAtTest(RoleFoldersExhaustiveTest::class, ['roots' => ['Acme']]);
  * ```
  */
 final readonly class RoleFoldersExhaustiveTest

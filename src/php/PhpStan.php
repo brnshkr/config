@@ -1712,7 +1712,7 @@ final class PhpStan
      * ```php
      * use Brnshkr\Config\PhpStan\Rule\Architecture\Doctrine\EntityAndRepositoryTest;
      *
-     * PhpStan::configurePhpAtTest(EntityAndRepositoryTest::class, ['root' => 'Acme']);
+     * PhpStan::configurePhpAtTest(EntityAndRepositoryTest::class, ['roots' => ['Acme']]);
      * ```
      */
     public static function configurePhpAtTest(string $class, array $arguments = []): array

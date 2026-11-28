@@ -23,7 +23,7 @@ use PHPat\Test\Builder\BuildStep;
  * ```php
  * use Brnshkr\Config\PhpStan;
  *
- * PhpStan::configurePhpAtTest(CommandTest::class, ['root' => 'Acme']);
+ * PhpStan::configurePhpAtTest(CommandTest::class, ['roots' => ['Acme']]);
  * ```
  */
 final readonly class CommandTest

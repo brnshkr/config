@@ -23,7 +23,7 @@ use PHPat\Test\Builder\BuildStep;
  * ```php
  * use Brnshkr\Config\PhpStan;
  *
- * PhpStan::configurePhpAtTest(ValidationRuleTest::class, ['root' => 'Acme']);
+ * PhpStan::configurePhpAtTest(ValidationRuleTest::class, ['roots' => ['Acme']]);
  * ```
  */
 final readonly class ValidationRuleTest

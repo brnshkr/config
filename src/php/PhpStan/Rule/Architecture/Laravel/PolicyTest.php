@@ -21,7 +21,7 @@ use PHPat\Test\Builder\BuildStep;
  * ```php
  * use Brnshkr\Config\PhpStan;
  *
- * PhpStan::configurePhpAtTest(PolicyTest::class, ['root' => 'Acme']);
+ * PhpStan::configurePhpAtTest(PolicyTest::class, ['roots' => ['Acme']]);
  * ```
  */
 final readonly class PolicyTest

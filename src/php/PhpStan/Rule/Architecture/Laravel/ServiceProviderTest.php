@@ -23,7 +23,7 @@ use PHPat\Test\Builder\BuildStep;
  * ```php
  * use Brnshkr\Config\PhpStan;
  *
- * PhpStan::configurePhpAtTest(ServiceProviderTest::class, ['root' => 'Acme']);
+ * PhpStan::configurePhpAtTest(ServiceProviderTest::class, ['roots' => ['Acme']]);
  * ```
  */
 final readonly class ServiceProviderTest

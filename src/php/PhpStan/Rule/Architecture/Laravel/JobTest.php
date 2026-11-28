@@ -24,7 +24,7 @@ use PHPat\Test\Builder\BuildStep;
  * ```php
  * use Brnshkr\Config\PhpStan;
  *
- * PhpStan::configurePhpAtTest(JobTest::class, ['root' => 'Acme']);
+ * PhpStan::configurePhpAtTest(JobTest::class, ['roots' => ['Acme']]);
  * ```
  */
 final readonly class JobTest

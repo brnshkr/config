@@ -23,7 +23,7 @@ use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
  * ```php
  * use Brnshkr\Config\PhpStan;
  *
- * PhpStan::configurePhpAtTest(EventListenerTest::class, ['root' => 'Acme']);
+ * PhpStan::configurePhpAtTest(EventListenerTest::class, ['roots' => ['Acme']]);
  * ```
  */
 final readonly class EventListenerTest

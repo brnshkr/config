@@ -24,7 +24,7 @@ use PHPat\Test\Builder\BuildStep;
  * ```php
  * use Brnshkr\Config\PhpStan;
  *
- * PhpStan::configurePhpAtTest(MessageHandlerTest::class, ['root' => 'Acme']);
+ * PhpStan::configurePhpAtTest(MessageHandlerTest::class, ['roots' => ['Acme']]);
  * ```
  */
 final readonly class MessageHandlerTest

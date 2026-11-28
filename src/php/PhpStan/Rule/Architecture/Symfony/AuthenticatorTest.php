@@ -23,7 +23,7 @@ use PHPat\Test\Builder\BuildStep;
  * ```php
  * use Brnshkr\Config\PhpStan;
  *
- * PhpStan::configurePhpAtTest(AuthenticatorTest::class, ['root' => 'Acme']);
+ * PhpStan::configurePhpAtTest(AuthenticatorTest::class, ['roots' => ['Acme']]);
  * ```
  */
 final readonly class AuthenticatorTest

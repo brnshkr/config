@@ -24,7 +24,7 @@ use PHPat\Test\PHPat;
  * ```php
  * use Brnshkr\Config\PhpStan;
  *
- * PhpStan::configurePhpAtTest(ConsoleNoHttpTest::class, ['root' => 'Acme']);
+ * PhpStan::configurePhpAtTest(ConsoleNoHttpTest::class, ['roots' => ['Acme']]);
  * ```
  */
 final readonly class ConsoleNoHttpTest

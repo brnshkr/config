@@ -24,7 +24,7 @@ use Symfony\Component\Serializer\Normalizer\NormalizerInterface;
  * ```php
  * use Brnshkr\Config\PhpStan;
  *
- * PhpStan::configurePhpAtTest(NormalizerTest::class, ['root' => 'Acme']);
+ * PhpStan::configurePhpAtTest(NormalizerTest::class, ['roots' => ['Acme']]);
  * ```
  */
 final readonly class NormalizerTest

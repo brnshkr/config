@@ -23,7 +23,7 @@ use PHPat\Test\Builder\BuildStep;
  * ```php
  * use Brnshkr\Config\PhpStan;
  *
- * PhpStan::configurePhpAtTest(VoterTest::class, ['root' => 'Acme']);
+ * PhpStan::configurePhpAtTest(VoterTest::class, ['roots' => ['Acme']]);
  * ```
  */
 final readonly class VoterTest

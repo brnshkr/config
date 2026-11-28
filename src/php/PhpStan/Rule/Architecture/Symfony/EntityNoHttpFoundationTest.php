@@ -22,7 +22,7 @@ use PHPat\Test\Builder\BuildStep;
  * ```php
  * use Brnshkr\Config\PhpStan;
  *
- * PhpStan::configurePhpAtTest(EntityNoHttpFoundationTest::class, ['root' => 'Acme']);
+ * PhpStan::configurePhpAtTest(EntityNoHttpFoundationTest::class, ['roots' => ['Acme']]);
  * ```
  */
 final readonly class EntityNoHttpFoundationTest

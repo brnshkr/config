@@ -24,7 +24,7 @@ use PHPat\Test\PHPat;
  * ```php
  * use Brnshkr\Config\PhpStan;
  *
- * PhpStan::configurePhpAtTest(RouteNoDatabaseTest::class, ['root' => 'Acme']);
+ * PhpStan::configurePhpAtTest(RouteNoDatabaseTest::class, ['roots' => ['Acme']]);
  * ```
  */
 final readonly class RouteNoDatabaseTest

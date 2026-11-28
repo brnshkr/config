@@ -24,7 +24,7 @@ use PHPat\Test\PHPat;
  * ```php
  * use Brnshkr\Config\PhpStan;
  *
- * PhpStan::configurePhpAtTest(MessageTest::class, ['root' => 'Acme']);
+ * PhpStan::configurePhpAtTest(MessageTest::class, ['roots' => ['Acme']]);
  * ```
  */
 final readonly class MessageTest

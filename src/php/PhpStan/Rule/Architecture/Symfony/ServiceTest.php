@@ -25,7 +25,7 @@ use function sprintf;
  * ```php
  * use Brnshkr\Config\PhpStan;
  *
- * PhpStan::configurePhpAtTest(ServiceTest::class, ['root' => 'Acme']);
+ * PhpStan::configurePhpAtTest(ServiceTest::class, ['roots' => ['Acme']]);
  * ```
  */
 final readonly class ServiceTest

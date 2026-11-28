@@ -23,7 +23,7 @@ use PHPat\Test\Builder\BuildStep;
  * ```php
  * use Brnshkr\Config\PhpStan;
  *
- * PhpStan::configurePhpAtTest(FormTypeTest::class, ['root' => 'Acme']);
+ * PhpStan::configurePhpAtTest(FormTypeTest::class, ['roots' => ['Acme']]);
  * ```
  */
 final readonly class FormTypeTest

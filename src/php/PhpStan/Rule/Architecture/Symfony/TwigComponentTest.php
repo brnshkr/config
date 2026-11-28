@@ -26,7 +26,7 @@ use function sprintf;
  * ```php
  * use Brnshkr\Config\PhpStan;
  *
- * PhpStan::configurePhpAtTest(TwigComponentTest::class, ['root' => 'Acme']);
+ * PhpStan::configurePhpAtTest(TwigComponentTest::class, ['roots' => ['Acme']]);
  * ```
  */
 final readonly class TwigComponentTest
