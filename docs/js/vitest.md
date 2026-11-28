@@ -14,6 +14,8 @@ Modules for the optional packages — e.g. `environment`, `ui`
 — switch themselves on once the packages they need are installed, so a project configures nothing to gain one.
 Imports resolve through the `paths` of `tsconfig.json`.
 Coverage counts every JavaScript and TypeScript file under `src/`, tested or not.
+Tests run in random order, and a run fails on every test without an assertion and every skipped or todo test.
+A test a filter leaves out (`-t`, `--tags-filter`, `.only`) does not count as skipped.
 Set `spelling` to `false` to collect the project's own tests only.
 
 ## Customizing

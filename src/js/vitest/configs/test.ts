@@ -5,6 +5,7 @@
 import { getEnvironmentValue } from '#shared/utils/environment.ts';
 import { GLOB_IGNORES, GLOB_JS_TS, GLOB_TEST_FILES } from '#shared/utils/globs.ts';
 import { packageOrganization } from '#shared/utils/package-json.ts';
+import { createSkippedTestsReporter } from '#vitest/utils/reporter.ts';
 
 import type { Config } from '#vitest/types/config.ts';
 
@@ -37,10 +38,17 @@ export const test = (): Config[] => [
           `src/${GLOB_JS_TS}`,
         ],
       },
-      ...(getEnvironmentValue('GITHUB_ACTIONS') === 'true'
-        ? {
-          reporters: [
-            'default',
+      sequence: {
+        shuffle: true,
+      },
+      expect: {
+        requireAssertions: true,
+      },
+      reporters: [
+        'default',
+        createSkippedTestsReporter(),
+        ...(getEnvironmentValue('GITHUB_ACTIONS') === 'true'
+          ? [
             [
               'github-actions',
               {
@@ -48,10 +56,10 @@ export const test = (): Config[] => [
                   enabled: false,
                 },
               },
-            ],
-          ],
-        }
-        : {}),
+            ] satisfies [string, Record<string, unknown>],
+          ]
+          : []),
+      ],
     },
   },
 ];
