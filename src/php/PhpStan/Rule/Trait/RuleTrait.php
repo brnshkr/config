@@ -10,6 +10,7 @@ use Brnshkr\Config\PhpStan\Rule\FileLevelDocCache;
 use Brnshkr\Config\Str;
 use PhpParser\Comment\Doc;
 use PhpParser\Node;
+use PhpParser\Node\Stmt;
 use PhpParser\Node\Stmt\Class_;
 use PhpParser\Node\Stmt\ClassLike;
 use PhpParser\Node\Stmt\ClassMethod;
@@ -18,7 +19,13 @@ use PhpParser\Node\Stmt\Interface_;
 use PhpParser\Node\Stmt\Trait_;
 use PHPStan\Analyser\Scope;
 use PHPStan\PhpDocParser\Ast\Attribute;
+use PHPStan\PhpDocParser\Ast\NodeTraverser;
+use PHPStan\PhpDocParser\Ast\NodeVisitor\CloningVisitor;
+use PHPStan\PhpDocParser\Ast\PhpDoc\GenericTagValueNode;
 use PHPStan\PhpDocParser\Ast\PhpDoc\ParamTagValueNode;
+use PHPStan\PhpDocParser\Ast\PhpDoc\PhpDocNode;
+use PHPStan\PhpDocParser\Ast\PhpDoc\PhpDocTagNode;
+use PHPStan\PhpDocParser\Ast\PhpDoc\PhpDocTextNode;
 use PHPStan\PhpDocParser\Ast\PhpDoc\PropertyTagValueNode;
 use PHPStan\PhpDocParser\Ast\PhpDoc\ReturnTagValueNode;
 use PHPStan\PhpDocParser\Ast\PhpDoc\TemplateTagValueNode;
@@ -30,6 +37,7 @@ use PHPStan\PhpDocParser\Parser\PhpDocParser;
 use PHPStan\PhpDocParser\Parser\TokenIterator;
 use PHPStan\PhpDocParser\Parser\TypeParser;
 use PHPStan\PhpDocParser\ParserConfig;
+use PHPStan\PhpDocParser\Printer\Printer;
 use PHPStan\Reflection\ClassReflection;
 use PHPStan\Reflection\Php\PhpFunctionFromParserNodeReflection;
 use PHPStan\Rules\IdentifierRuleError;
@@ -38,8 +46,12 @@ use ReflectionException;
 use RuntimeException;
 
 use function array_any;
+use function array_splice;
+use function array_values;
+use function count;
 use function is_int;
 use function lcfirst;
+use function min;
 use function sprintf;
 
 /**
@@ -103,12 +115,10 @@ trait RuleTrait
             return [];
         }
 
-        $parserConfig    = new ParserConfig(['lines' => true]);
-        $constExprParser = new ConstExprParser($parserConfig);
-        $phpDocParser    = new PhpDocParser($parserConfig, new TypeParser($parserConfig, $constExprParser), $constExprParser);
-        $tags            = [];
+        $parserConfig = new ParserConfig(['lines' => true]);
+        $tags         = [];
 
-        foreach ($phpDocParser->parse(new TokenIterator(new Lexer($parserConfig)->tokenize($docText)))->getTags() as $phpDocTagNode) {
+        foreach (self::createPhpDocParser($parserConfig)->parse(new TokenIterator(new Lexer($parserConfig)->tokenize($docText)))->getTags() as $phpDocTagNode) {
             $value     = $phpDocTagNode->value;
             $startLine = $phpDocTagNode->getAttribute(Attribute::START_LINE);
             $endLine   = $phpDocTagNode->getAttribute(Attribute::END_LINE);
@@ -138,6 +148,75 @@ trait RuleTrait
         }
 
         return $tags;
+    }
+
+    /**
+     * @param self::TAG_* $tagName
+     */
+    private static function addDocTag(?Doc $doc, string $tagName, bool $isAfterVisibilityTag): string
+    {
+        $parserConfig = new ParserConfig(['lines' => true, 'indexes' => true]);
+        $tokens       = new TokenIterator(new Lexer($parserConfig)->tokenize($doc?->getText() ?? '/** */'));
+        $phpDocNode   = self::createPhpDocParser($parserConfig)->parse($tokens);
+        $editedNode   = new NodeTraverser([new CloningVisitor()])->traverse([$phpDocNode])[0] ?? null;
+
+        if (!$editedNode instanceof PhpDocNode) {
+            throw new UnreachableException('A cloned PHPDoc is a PHPDoc.');
+        }
+
+        $children          = array_values($editedNode->children);
+        $tagNode           = new PhpDocTagNode('@' . $tagName, new GenericTagValueNode(''));
+        $positionByTagName = [];
+
+        foreach ($children as $position => $child) {
+            if ($child instanceof PhpDocTagNode) {
+                $positionByTagName[$child->name] ??= $position;
+            }
+        }
+
+        $visibilityPosition = $positionByTagName['@' . self::TAG_API] ?? $positionByTagName['@' . self::TAG_INTERNAL] ?? null;
+
+        [$position, $insertedChildren] = match (true) {
+            $isAfterVisibilityTag && $visibilityPosition !== null => [$visibilityPosition + 1, [new PhpDocTextNode(''), $tagNode]],
+            $positionByTagName !== []                             => [min($positionByTagName), [$tagNode, new PhpDocTextNode('')]],
+            $children !== []                                      => [count($children), [new PhpDocTextNode(''), $tagNode]],
+            default                                               => [0, [$tagNode]],
+        };
+
+        array_splice($children, $position, 0, $insertedChildren);
+
+        $editedNode->children = $children;
+
+        return new Printer()->printFormatPreserving($editedNode, $phpDocNode, $tokens);
+    }
+
+    private static function createPhpDocParser(ParserConfig $parserConfig): PhpDocParser
+    {
+        $constExprParser = new ConstExprParser($parserConfig);
+
+        return new PhpDocParser($parserConfig, new TypeParser($parserConfig, $constExprParser), $constExprParser);
+    }
+
+    /**
+     * @param self::TAG_* $tagName
+     */
+    private static function buildDocTagError(
+        string $message,
+        int $line,
+        Stmt $stmt,
+        string $tagName,
+        bool $isAfterVisibilityTag,
+    ): IdentifierRuleError {
+        return RuleErrorBuilder::message($message)
+            ->identifier(self::getIdentifier())
+            ->line($line)
+            ->fixNode($stmt, static function (Stmt $fixedStmt) use ($tagName, $isAfterVisibilityTag): Stmt {
+                $fixedStmt->setDocComment(new Doc(self::addDocTag($fixedStmt->getDocComment(), $tagName, $isAfterVisibilityTag)));
+
+                return $fixedStmt;
+            })
+            ->build()
+        ;
     }
 
     private static function buildRuleError(string $message, int $line, bool $isIgnorable = true): IdentifierRuleError

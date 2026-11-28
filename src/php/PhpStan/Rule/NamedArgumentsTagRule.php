@@ -8,6 +8,7 @@ use Brnshkr\Config\PhpStan\Rule\Trait\RuleTrait;
 use Brnshkr\Config\Tests\PhpStan\Rule\NamedArgumentsTagRuleTest;
 use Override;
 use PhpParser\Node;
+use PhpParser\Node\Stmt;
 use PhpParser\Node\Stmt\ClassLike;
 use PhpParser\Node\Stmt\Function_;
 use PhpParser\NodeAbstract;
@@ -85,6 +86,7 @@ final readonly class NamedArgumentsTagRule implements Rule
             self::getKindForClassLike($classLike),
             self::getClassLikeName($classLike),
             $classLike->getStartLine(),
+            $classLike,
         );
     }
 
@@ -100,18 +102,18 @@ final readonly class NamedArgumentsTagRule implements Rule
             return null;
         }
 
-        return self::buildError(self::KIND_FUNCTION, $function->name->toString(), $function->getStartLine());
+        return self::buildError(self::KIND_FUNCTION, $function->name->toString(), $function->getStartLine(), $function);
     }
 
     /**
      * @param self::KIND_* $kind
      */
-    private static function buildError(string $kind, string $name, int $line): IdentifierRuleError
+    private static function buildError(string $kind, string $name, int $line, Stmt $stmt): IdentifierRuleError
     {
-        return self::buildRuleError(sprintf(
+        return self::buildDocTagError(sprintf(
             '%s `%s` must carry either `@named-arguments` or `@no-named-arguments`.',
             $kind,
             $name,
-        ), $line);
+        ), $line, $stmt, self::TAG_NO_NAMED_ARGUMENTS, true);
     }
 }
