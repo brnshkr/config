@@ -103,6 +103,24 @@ const skipInstalledPackageImports: ReportRewrite = (descriptor, context) => {
   return isInstalledPackage ? undefined : descriptor;
 };
 
+export const getNameReplacements = (
+  extraIgnores: readonly string[] = [],
+): NonNullable<NonNullable<Config['rules']>['unicorn/name-replacements']> => [
+  'error',
+  {
+    replacements: {
+      application: false,
+      applications: false,
+      repository: false,
+    },
+    ignore: [
+      '[Ii]nheritDoc',
+      String.raw`\.dist$`,
+      ...extraIgnores,
+    ],
+  },
+];
+
 export const unicorn = async (): Promise<Config[]> => {
   const {
     requiredAll: [pluginUnicorn],
@@ -198,20 +216,7 @@ export const unicorn = async (): Promise<Config[]> => {
         ],
         'unicorn/require-post-message-target-origin': 'error',
         'unicorn/iteration-fallback-style': ['error', 'fallback'],
-        'unicorn/name-replacements': [
-          'error',
-          {
-            replacements: {
-              application: false,
-              applications: false,
-              repository: false,
-            },
-            ignore: [
-              '[Ii]nheritDoc',
-              String.raw`\.dist$`,
-            ],
-          },
-        ],
+        'unicorn/name-replacements': getNameReplacements(),
         'unicorn/no-accidental-bitwise-operator': 'off',
         'unicorn/no-array-front-mutation': 'error',
         'unicorn/no-array-reduce': [

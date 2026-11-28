@@ -3,7 +3,7 @@
  */
 
 import { getTypeAwareIgnores } from '#eslint/configs/typescript.ts';
-import { FILE_NAMES_TO_IGNORE } from '#eslint/configs/unicorn.ts';
+import { FILE_NAMES_TO_IGNORE, getNameReplacements } from '#eslint/configs/unicorn.ts';
 import { MAIN_SCOPES, SUB_SCOPES } from '#eslint/types/scopes.ts';
 import { buildConfigName } from '#eslint/utils/config.ts';
 
@@ -38,6 +38,7 @@ import {
 import { doesTsConfigExist, resolveTsConfigPath } from '#eslint/utils/tsconfig.ts';
 import { doAllPackagesExist } from '#shared/utils/module.ts';
 import { packageOrganization } from '#shared/utils/package-json.ts';
+import { isPackageInstalled } from '#shared/utils/resolve.ts';
 
 import type { Config } from '#eslint/types/config.ts';
 import type { TypescriptOptions } from '#eslint/types/options.ts';
@@ -231,6 +232,26 @@ const buildUnicornOverrides = (): Config[] => (isModuleEnabled(MODULES.unicorn)
                 ignore: FILE_NAMES_TO_IGNORE,
               },
             ],
+          },
+        } satisfies Config,
+        {
+          name: buildConfigName(MAIN_SCOPES.OVERRIDES, `${MAIN_SCOPES.UNICORN}/html-names`),
+          files: GLOB_HTML_FILES,
+          rules: {
+            'unicorn/name-replacements': getNameReplacements([
+              String.raw`[\[(]`,
+              ...(isModuleEnabled(MODULES.tailwind)
+                ? [
+                  '-e(?:-|$)',
+                ]
+                : []),
+              ...(isPackageInstalled('daisyui')
+                ? [
+                  '(?:^|:)btn(?:-|$)',
+                  '(?:^|:)pika-prev$',
+                ]
+                : []),
+            ]),
           },
         } satisfies Config,
       ]

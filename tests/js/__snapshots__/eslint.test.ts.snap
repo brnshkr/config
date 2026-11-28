@@ -25779,6 +25779,22 @@ exports[`expected eslint config > diff: 32.html (from 1.js) 1`] = `
           },
         },
       ],
+      "unicorn/name-replacements": [
+        2,
+        {
+          "ignore": [
+            "[Ii]nheritDoc",
+            "\\.dist$",
+            "[\\[(]",
+            "-e(?:-|$)",
+          ],
+          "replacements": {
+            "application": false,
+            "applications": false,
+            "repository": false,
+          },
+        },
+      ],
     },
     "removedKeys": [
       "ts/naming-convention",
