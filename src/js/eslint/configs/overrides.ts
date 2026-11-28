@@ -3,6 +3,7 @@
  */
 
 import { REQUIRED_ATTRIBUTES } from '#eslint/configs/html.ts';
+import { MAX_LEN_OPTIONS } from '#eslint/configs/style.ts';
 import { getTypeAwareIgnores } from '#eslint/configs/typescript.ts';
 import { FILE_NAMES_TO_IGNORE, getNameReplacements } from '#eslint/configs/unicorn.ts';
 import { MAIN_SCOPES, SUB_SCOPES } from '#eslint/types/scopes.ts';
@@ -464,6 +465,23 @@ const buildHtmlOverrides = (): Config[] => (isModuleEnabled(MODULES.html)
         'html/use-baseline': 'off',
       },
     },
+    ...(isModuleEnabled(MODULES.style)
+      ? [
+        {
+          name: buildConfigName(MAIN_SCOPES.OVERRIDES, `${MAIN_SCOPES.HTML}/style`),
+          files: GLOB_HTML_FILES,
+          rules: {
+            'style/max-len': [
+              'error',
+              {
+                ...MAX_LEN_OPTIONS,
+                ignorePattern: String.raw`\sclass=["']`,
+              },
+            ],
+          },
+        } satisfies Config,
+      ]
+      : []),
     ...((isModuleEnabled(MODULES.tailwind) && doAllPackagesExist([PACKAGES.ESLINT_PLUGIN_BETTER_TAILWINDCSS]))
       ? [
         {

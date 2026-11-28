@@ -18,6 +18,15 @@ import { isPlainObject } from '#shared/utils/object.ts';
 
 import type { Config } from '#eslint/types/config.ts';
 
+export const MAX_LEN_OPTIONS = <const>{
+  code: MAX_LEN,
+  tabWidth: INDENT,
+  ignoreUrls: true,
+  ignoreStrings: true,
+  ignoreComments: true,
+  ignoreRegExpLiterals: true,
+};
+
 export const style = async (): Promise<Config[]> => {
   const {
     requiredAll: [pluginStyle],
@@ -140,17 +149,7 @@ export const style = async (): Promise<Config[]> => {
             },
           },
         ],
-        'style/max-len': [
-          'error',
-          {
-            code: MAX_LEN,
-            tabWidth: INDENT,
-            ignoreUrls: true,
-            ignoreStrings: true,
-            ignoreComments: true,
-            ignoreRegExpLiterals: true,
-          },
-        ],
+        'style/max-len': ['error', MAX_LEN_OPTIONS],
         'style/newline-per-chained-call': 'error',
         'style/no-confusing-arrow': 'error',
         'style/no-extra-parens': [

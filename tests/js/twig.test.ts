@@ -109,6 +109,10 @@ const HTML_SCENARIOS = {
     path: 'templates/emails/acme-welcome.html.twig',
     template: await readFile(path.join(FIXTURES_DIRECTORY, 'acme-welcome.html.twig'), 'utf-8'),
   },
+  'a long class attribute': {
+    path: 'templates/acme-card.html.twig',
+    template: `<div class="${LONG_CLASSES} duration-150 ease-in-out"></div>\n`,
+  },
 } satisfies Record<string, PathScenario>;
 
 const HTML_SCENARIO_RULES = new Set([
@@ -117,6 +121,7 @@ const HTML_SCENARIO_RULES = new Set([
   'html/require-attrs',
   'html/require-closing-tags',
   'html/require-img-alt',
+  'style/max-len',
   'tailwind/no-unknown-classes',
   'unicorn/prefer-https',
 ]);

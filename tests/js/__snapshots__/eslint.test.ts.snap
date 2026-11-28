@@ -25755,6 +25755,18 @@ exports[`expected eslint config > diff: 32.html (from 1.js) 1`] = `
       "require-await": [
         2,
       ],
+      "style/max-len": [
+        2,
+        {
+          "code": 120,
+          "ignoreComments": true,
+          "ignorePattern": "\\sclass=["']",
+          "ignoreRegExpLiterals": true,
+          "ignoreStrings": true,
+          "ignoreUrls": true,
+          "tabWidth": 2,
+        },
+      ],
       "style/spaced-comment": [
         0,
         "always",
