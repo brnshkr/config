@@ -82,6 +82,14 @@ const DIRECTIVE_PREFIXES = <const>[
 ];
 
 /**
+ * Event-handler names — allowed on a boolean return, never reserved,
+ * since a handler such as `onSubmit` may return anything.
+ */
+const HANDLER_PREFIXES = <const>[
+  'on',
+];
+
+/**
  * Prefixes a non-boolean value-holder must not start with.
  * The auxiliary, capability, and object-relation verbs — each reads as a boolean flag on a value.
  */
@@ -102,11 +110,13 @@ export const RESERVED_METHOD_PREFIXES = [
 
 /**
  * Prefixes a boolean-returning method or function may start with.
- * The method-reserved set plus the `do` directive, which commands may also use on non-boolean returns.
+ * The method-reserved set plus the `do` directive and the `on` handler prefix,
+ * which may also go on non-boolean returns.
  */
 export const PREDICATE_PREFIXES = [
   ...RESERVED_METHOD_PREFIXES,
   ...DIRECTIVE_PREFIXES,
+  ...HANDLER_PREFIXES,
 ];
 
 /**

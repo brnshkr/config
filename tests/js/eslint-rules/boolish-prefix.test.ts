@@ -45,6 +45,7 @@ test('boolishPrefixRule stays in sync with the PHP rule', () => {
 
   const colliderPrefixes = extractPhpPrefixes('COLLIDER_PREFIXES');
   const directivePrefixes = extractPhpPrefixes('DIRECTIVE_PREFIXES');
+  const handlerPrefixes = extractPhpPrefixes('HANDLER_PREFIXES');
 
   expect(reservedValuePrefixes.length).toBeGreaterThan(0);
   expect(RESERVED_VALUE_PREFIXES).toStrictEqual(reservedValuePrefixes);
@@ -58,6 +59,7 @@ test('boolishPrefixRule stays in sync with the PHP rule', () => {
     ...reservedValuePrefixes,
     ...colliderPrefixes,
     ...directivePrefixes,
+    ...handlerPrefixes,
   ]);
 
   expect(FLAG_PREFIXES).toStrictEqual([
@@ -78,6 +80,8 @@ test('boolishPrefixRule forward direction', () => {
       buildValidCase('boolean property with relational prefix', 'class Box { public allowsNull: boolean = false; }\n'),
       buildValidCase('boolean parameter with representation flag', 'class Box { public toText(asUpperCase: boolean): string { return String(asUpperCase); } }\n'),
       buildValidCase('boolean promise return', 'class Box { public async isReady(): Promise<boolean> { return true; } }\n'),
+      buildValidCase('boolean promise return of an event handler', 'class Box { public async onSubmit(): Promise<boolean> { return true; } }\n'),
+      buildValidCase('boolean-returning event handler property', 'const props: { onSave: () => boolean } = { onSave: () => true };\n'),
       buildValidCase('boolean getter', 'class Box { public get isActive(): boolean { return true; } }\n'),
       buildValidCase('boolean variable', 'const isReady: boolean = true;\n'),
       buildValidCase('boolean function', 'function isEnabled(): boolean { return true; }\n'),
