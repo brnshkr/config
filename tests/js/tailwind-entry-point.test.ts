@@ -2,7 +2,7 @@ import path from 'node:path';
 
 import { expect, test } from 'vitest';
 
-import { findTailwindEntryPoint } from '#eslint/utils/tailwind-entry-point.ts';
+import { findTailwindEntryPoint, readThemeColors } from '#eslint/utils/tailwind-entry-point.ts';
 
 const FIXTURES_DIRECTORY = path.join(process.cwd(), 'tests/js/fixtures/tailwind');
 
@@ -24,4 +24,21 @@ test('fails with several stylesheets importing tailwindcss', async () => {
   await expect(findTailwindEntryPoint(path.join(FIXTURES_DIRECTORY, 'several'))).rejects.toThrow(
     'Several stylesheets import "tailwindcss": "assets/admin.css" and "assets/app.css", set "tailwind.entryPoint".',
   );
+});
+
+test('reads the palettes a theme defines across its relative imports', () => {
+  expect(readThemeColors(path.join(FIXTURES_DIRECTORY, 'theme/assets/app.css'))).toStrictEqual({
+    definedPaletteNames: new Set([
+      'brand',
+      'gray',
+    ]),
+    isPaletteReset: false,
+  });
+});
+
+test('notices a theme resetting the color palette', () => {
+  expect(readThemeColors(path.join(FIXTURES_DIRECTORY, 'reset/assets/app.css'))).toStrictEqual({
+    definedPaletteNames: new Set(),
+    isPaletteReset: true,
+  });
 });

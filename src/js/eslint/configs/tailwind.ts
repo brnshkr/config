@@ -13,7 +13,7 @@ import { MAIN_SCOPES, SUB_SCOPES } from '#eslint/types/scopes.ts';
 import { buildConfigName, renameRules } from '#eslint/utils/config.ts';
 import { GLOB_CSS, GLOB_HTML_FILES, GLOB_SCRIPT_FILES } from '#eslint/utils/globs.ts';
 import { isModuleEnabled, MODULES, resolvePackages } from '#eslint/utils/module.ts';
-import { findTailwindEntryPoint } from '#eslint/utils/tailwind-entry-point.ts';
+import { findTailwindEntryPoint, readThemeColors } from '#eslint/utils/tailwind-entry-point.ts';
 import { doesTsConfigExist, resolveTsConfigPath } from '#eslint/utils/tsconfig.ts';
 import { INDENT, MAX_LEN } from '#shared/utils/constants.ts';
 import { isPlainObject, objectEntries } from '#shared/utils/object.ts';
@@ -33,6 +33,24 @@ const buildEntryPointSettings = async (entryPoint: Maybe<string>): Promise<Parti
     : {
       entryPoint: resolvedEntryPoint,
     };
+};
+
+const getRestrictedPaletteNames = (
+  tailwindColors: Maybe<Readonly<Record<string, unknown>>>,
+  entryPoint: Maybe<string>,
+): string[] => {
+  const themeColors = entryPoint === undefined
+    ? undefined
+    : readThemeColors(entryPoint);
+
+  if (themeColors?.isPaletteReset === true) {
+    return [];
+  }
+
+  return objectEntries(tailwindColors ?? {})
+    .filter(([paletteName, shades]) => isPlainObject(shades)
+      && themeColors?.definedPaletteNames.has(paletteName) !== true)
+    .map(([paletteName]) => paletteName);
 };
 
 /**
@@ -63,10 +81,7 @@ export const tailwind = async (
     : undefined);
 
   const functions = getTwigFunctions(twigFunctions);
-
-  const paletteNames = objectEntries(tailwindColors ?? {})
-    .filter(([, shades]) => isPlainObject(shades))
-    .map(([paletteName]) => paletteName);
+  const paletteNames = getRestrictedPaletteNames(tailwindColors, entryPointSettings.entryPoint);
 
   return [
     {

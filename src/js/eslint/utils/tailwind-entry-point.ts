@@ -37,6 +37,38 @@ const readImportSpecifiers = (stylesheetPath: string): string[] => (readTextFile
   .filter((specifier) => specifier !== undefined)
   .toArray();
 
+const readStylesheetTexts = (stylesheetPath: string, visitedPaths: Set<string>): string[] => {
+  if (visitedPaths.has(stylesheetPath)) {
+    return [];
+  }
+
+  visitedPaths.add(stylesheetPath);
+
+  return [
+    readTextFile(stylesheetPath) ?? '',
+    ...readImportSpecifiers(stylesheetPath)
+      .filter((specifier) => specifier.startsWith('.'))
+      .flatMap((specifier) => readStylesheetTexts(path.join(path.dirname(stylesheetPath), specifier), visitedPaths)),
+  ];
+};
+
+export interface TailwindThemeColors {
+  definedPaletteNames: ReadonlySet<string>;
+  isPaletteReset: boolean;
+}
+
+export const readThemeColors = (entryPoint: string): TailwindThemeColors => {
+  const stylesheetText = readStylesheetTexts(path.resolve(entryPoint), new Set()).join('\n');
+
+  return {
+    definedPaletteNames: new Set(stylesheetText
+      .matchAll(/--color-(?<name>[a-z]+)-\d+\s*:/gv)
+      .map((match) => match.groups?.['name'])
+      .filter((name) => name !== undefined)),
+    isPaletteReset: /--color-\*\s*:\s*initial/v.test(stylesheetText),
+  };
+};
+
 /**
  * @rejects {Error}
  */
