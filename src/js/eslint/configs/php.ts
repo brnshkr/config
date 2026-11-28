@@ -59,7 +59,7 @@ const NO_OP_FLAGS = new Set([
 const createHeredocPattern = (): RegExp => /<<<[\t ]*(?<quote>["']?)HTML\k<quote>\r?\n(?<body>(?:.*\r?\n)*?)(?<indent>[\t ]*)HTML\b/dgv;
 const createMarkedStringPattern = (): RegExp => /(?:\/\/[\t ]*language=html\b|\/\*[\t ]*html[\t ]*\*\/|\/\*\*[\t ]*@lang[\t ]+html[\t ]*\*\/)[^"']*'(?<body>(?:[^'\\]|\\.)*)'/dgiv;
 const createPhpTokenPattern = (): RegExp => /(?:\/\/|#(?!\[))[^\n]*|\/\*.*?\*\/|<<<[\t ]*(?<quote>["']?)(?<label>[A-Z_a-z]\w*)\k<quote>\r?\n.*?\n[\t ]*\k<label>\b|"(?:[^"\\]|\\.)*"|'(?<single>(?:[^'\\]|\\.)*)'/dgsv;
-const createRegexpShapePattern = (): RegExp => /^(?<delimiter>[^\s\w"%'\\`])(?<body>(?:\\.|(?!\k<delimiter>)[^\\])*)\k<delimiter>(?<flags>[ADJSUXimnsux]*)$/sv;
+const createRegexpShapePattern = (): RegExp => /^(?<delimiter>[^\s\w"%'\\`])(?<body>(?![*+?])(?:\\.|(?!\k<delimiter>)[^\\])+)\k<delimiter>(?<flags>[ADJSUXimnsux]*)$/sv;
 const createInlineFlagsPattern = (): RegExp => /^\(\?(?<flags>[ims]+)\)/v;
 const createSingleQuotedTokenPattern = (): RegExp => /\\(?<escaped>['\\])|(?<character>.)/gsv;
 const createPcreTokenPattern = (): RegExp => /\\x\{(?<hex>[\dA-Fa-f]+)\}|\\(?<escaped>.)|(?<character>.)/gsv;
