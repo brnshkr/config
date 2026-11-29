@@ -1,9 +1,17 @@
 includes:
   - ../../../../../../vendor/phpat/phpat/extension.neon
 
+parameters:
+  scanFiles:
+    - Stubs/HttpFoundation.php
+
 services:
   -
     class: Brnshkr\Config\PhpStan\Rule\Architecture\Symfony\CommandTest
+    arguments: [['Brnshkr\Config\Tests\Fixtures\PhpStan\Rule\Architecture']]
+    tags: [phpat.test]
+  -
+    class: Brnshkr\Config\PhpStan\Rule\Architecture\Symfony\ControllerTest
     arguments: [['Brnshkr\Config\Tests\Fixtures\PhpStan\Rule\Architecture']]
     tags: [phpat.test]
   -
@@ -11,10 +19,34 @@ services:
     arguments: [['Brnshkr\Config\Tests\Fixtures\PhpStan\Rule\Architecture']]
     tags: [phpat.test]
   -
+    class: Brnshkr\Config\PhpStan\Rule\Architecture\Symfony\EventListenerTest
+    arguments: [['Brnshkr\Config\Tests\Fixtures\PhpStan\Rule\Architecture']]
+    tags: [phpat.test]
+  -
+    class: Brnshkr\Config\PhpStan\Rule\Architecture\Symfony\FormTypeTest
+    arguments: [['Brnshkr\Config\Tests\Fixtures\PhpStan\Rule\Architecture']]
+    tags: [phpat.test]
+  -
+    class: Brnshkr\Config\PhpStan\Rule\Architecture\Symfony\MessageHandlerTest
+    arguments: [['Brnshkr\Config\Tests\Fixtures\PhpStan\Rule\Architecture']]
+    tags: [phpat.test]
+  -
     class: Brnshkr\Config\PhpStan\Rule\Architecture\Symfony\MessageTest
     arguments: [['Brnshkr\Config\Tests\Fixtures\PhpStan\Rule\Architecture']]
     tags: [phpat.test]
   -
+    class: Brnshkr\Config\PhpStan\Rule\Architecture\Symfony\ServiceTest
+    arguments: [['Brnshkr\Config\Tests\Fixtures\PhpStan\Rule\Architecture']]
+    tags: [phpat.test]
+  -
+    class: Brnshkr\Config\PhpStan\Rule\Architecture\Symfony\SubscriberTest
+    arguments: [['Brnshkr\Config\Tests\Fixtures\PhpStan\Rule\Architecture']]
+    tags: [phpat.test]
+  -
     class: Brnshkr\Config\PhpStan\Rule\Architecture\Symfony\TwigComponentTest
+    arguments: [['Brnshkr\Config\Tests\Fixtures\PhpStan\Rule\Architecture']]
+    tags: [phpat.test]
+  -
+    class: Brnshkr\Config\PhpStan\Rule\Architecture\Symfony\TwigExtensionTest
     arguments: [['Brnshkr\Config\Tests\Fixtures\PhpStan\Rule\Architecture']]
     tags: [phpat.test]

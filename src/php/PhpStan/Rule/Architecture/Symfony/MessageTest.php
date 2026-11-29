@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Brnshkr\Config\PhpStan\Rule\Architecture\Symfony;
 
 use Brnshkr\Config\PhpStan\Rule\Trait\ArchitectureRuleTrait;
-use PHPat\Selector\Selector;
 use PHPat\Test\Attributes\TestRule;
 use PHPat\Test\Builder\BuildStep;
 use PHPat\Test\PHPat;
@@ -13,7 +12,7 @@ use PHPat\Test\PHPat;
 /**
  * Enforce Symfony Messenger message placement and immutability.
  *
- * Classes named `*Message` must live under `<root>\Message`, and every concrete class in that
+ * Classes named `*Message` must live in a `Message` namespace below `<root>`, and every concrete class in that
  * folder must be `final` and `readonly` — messages are sealed, immutable data bags passed on the bus.
  *
  * @api
@@ -49,7 +48,7 @@ final readonly class MessageTest
     public function getRules(): iterable
     {
         foreach ($this->roots as $root) {
-            yield self::buildPlacementRule(
+            yield self::buildRolePlacementRule(
                 $root,
                 [self::selectByClassnameSuffix('Message')],
                 'Message',
@@ -57,14 +56,14 @@ final readonly class MessageTest
             );
 
             yield PHPat::rule()
-                ->classes(self::selectInstantiableClasses(Selector::inNamespace($root . '\Message')))
+                ->classes(self::selectInstantiableClasses(self::selectInRoleNamespace($root, 'Message')))
                 ->should()
                 ->beFinal()
                 ->because('Messenger messages must be final; they are sealed value objects.')
             ;
 
             yield PHPat::rule()
-                ->classes(self::selectInstantiableClasses(Selector::inNamespace($root . '\Message')))
+                ->classes(self::selectInstantiableClasses(self::selectInRoleNamespace($root, 'Message')))
                 ->should()
                 ->beReadonly()
                 ->because('Messenger messages must be readonly; they are immutable data bags passed on the bus.')

@@ -16,7 +16,7 @@ use Symfony\Component\DependencyInjection\Extension\Extension;
 /**
  * Enforce Symfony DI bundle/extension conventions.
  *
- * Four checks under `<root>\DependencyInjection`:
+ * Four checks in a `DependencyInjection` namespace below `<root>`:
  *   - Classes named `*Extension` must extend `Symfony\Component\DependencyInjection\Extension\Extension`.
  *   - Concrete classes named `*Extension` must be `final`.
  *   - Classes under `Compiler\` must implement `CompilerPassInterface`.
@@ -56,7 +56,7 @@ final readonly class DependencyInjectionTest
     {
         foreach ($this->roots as $root) {
             $allOfSelectorModifier = Selector::AllOf(
-                Selector::inNamespace($root . '\DependencyInjection'),
+                self::selectInRoleNamespace($root, 'DependencyInjection'),
                 self::selectByClassnameSuffix('Extension'),
             );
 
@@ -74,13 +74,16 @@ final readonly class DependencyInjectionTest
             ;
 
             yield self::buildMustImplementRule(
-                Selector::inNamespace($root . '\DependencyInjection\Compiler'),
+                self::selectInRoleNamespace($root, 'DependencyInjection\Compiler'),
                 CompilerPassInterface::class,
                 'Compiler passes must implement Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface.',
             );
 
             yield self::buildMustImplementRule(
-                Selector::classname($root . '\DependencyInjection\Configuration'),
+                Selector::AllOf(
+                    self::selectInRoleNamespace($root, 'DependencyInjection'),
+                    Selector::classname('/\\\Configuration$/', regex: true),
+                ),
                 ConfigurationInterface::class,
                 'DI Configuration must implement Symfony\Component\Config\Definition\ConfigurationInterface.',
             );

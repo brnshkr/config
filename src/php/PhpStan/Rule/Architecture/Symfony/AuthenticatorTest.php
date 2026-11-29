@@ -5,14 +5,13 @@ declare(strict_types=1);
 namespace Brnshkr\Config\PhpStan\Rule\Architecture\Symfony;
 
 use Brnshkr\Config\PhpStan\Rule\Trait\ArchitectureRuleTrait;
-use PHPat\Selector\Selector;
 use PHPat\Test\Attributes\TestRule;
 use PHPat\Test\Builder\BuildStep;
 
 /**
  * Enforce Symfony Security authenticator placement and contract.
  *
- * Classes named `*Authenticator` must live under `<root>\Security\Authenticator`, and every
+ * Classes named `*Authenticator` must live in a `Security\Authenticator` namespace below `<root>`, and every
  * class in that folder must implement `Symfony\Component\Security\Http\Authenticator\AuthenticatorInterface`.
  *
  * @api
@@ -48,7 +47,7 @@ final readonly class AuthenticatorTest
     public function getRules(): iterable
     {
         foreach ($this->roots as $root) {
-            yield self::buildPlacementRule(
+            yield self::buildRolePlacementRule(
                 $root,
                 [self::selectByClassnameSuffix('Authenticator')],
                 'Security\Authenticator',
@@ -56,7 +55,7 @@ final readonly class AuthenticatorTest
             );
 
             yield self::buildMustImplementRule(
-                Selector::inNamespace($root . '\Security\Authenticator'),
+                self::selectInRoleNamespace($root, 'Security\Authenticator'),
                 'Symfony\Component\Security\Http\Authenticator\AuthenticatorInterface',
                 'Authenticators must implement Symfony\Component\Security\Http\Authenticator\AuthenticatorInterface.',
             );

@@ -1,7 +1,8 @@
 # 📐 `Architecture::symfony()` / `laravel()` / `tempest()` / `doctrine()` [🔍](../../../../../src/php/PhpStan/Rule/Architecture/Architecture.php 'Go to source')
 
 The framework presets enforce the role-folder placement and isolation conventions typical for each framework:
-Symfony Controllers must live in `Acme\Controller\*`, Doctrine `EntityManagerInterface` is forbidden from Controllers,
+Symfony controllers must live in a `Controller` namespace,
+Doctrine `EntityManagerInterface` is forbidden from controllers,
 Doctrine repositories must extend the appropriate base class, Tempest routes must not touch the database directly,
 and so on. Each preset shares the same factory shape, so they compose freely with each other
 and with the [`modular()`](./Modular.md) / [`ddd()`](./Ddd.md) presets.
@@ -12,6 +13,8 @@ The same factory supports two project layouts:
 - **Package-by-feature layout** — when a `modules` list is also passed, the rules are scoped per module-root
   and every preset additionally emits a `RoleFoldersExhaustiveTest` rule
   that forbids stray classes outside the canonical role folders
+
+`symfony()` finds role folders at any depth below the root, so `modules` only adds the `RoleFoldersExhaustiveTest` rule.
 
 ```php
 use Brnshkr\Config\PhpStan;
@@ -69,7 +72,7 @@ namespace Acme\Http;
 
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 
-// ❌ Bad — Controllers must live under 'Acme\Controller\*', not 'Acme\Http\*'
+// ❌ Bad — Controllers must live in a Controller namespace, not 'Acme\Http\*'
 final class UserController extends AbstractController {}
 ```
 
@@ -89,14 +92,22 @@ while `Acme\User\Controller\UserController` is accepted.
 
 Each preset adds checks particular to its framework. A few highlights:
 
-- **`symfony()`** — controllers, voters, form types, event listeners, message handlers, authenticators,
-  normalizers, Twig components, and friends must each live in their canonical role folder;
-  entities may not import from `Symfony\Component\HttpFoundation`
+- **`symfony()`** — controllers, voters, commands, event listeners, and friends must each live in their role folder,
+  found by name, base class, interface, or attribute such as `#[AsCommand]`,
+  and entities may not import from `Symfony\Component\HttpFoundation`
 - **`laravel()`** — Eloquent models, HTTP controllers, form requests,
   jobs, and mailables follow the same role-folder discipline
 - **`tempest()`** — routes must not touch the database directly, and the console layer may not depend on the HTTP layer
 - **`doctrine()`** — repositories must extend the configured base repository,
   `EntityManagerInterface` is forbidden from controllers,
   and migrations live under the configured migrations namespace
+
+With `areServicesHttpAgnostic`, services may not import from `Symfony\Component\HttpFoundation` either:
+
+```php
+use Brnshkr\Config\PhpStan\Rule\Architecture\Architecture;
+
+$strict = Architecture::symfony(root: 'Acme', areServicesHttpAgnostic: true);
+```
 
 For code that ships to somebody else's application rather than being one, see the [package variants](./Library.md).

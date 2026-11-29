@@ -13,8 +13,8 @@ use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 /**
  * Enforce Symfony event subscriber placement and contract.
  *
- * Classes named `*Subscriber` must live under `<root>\EventSubscriber`, and every class in
- * that folder must implement `Symfony\Component\EventDispatcher\EventSubscriberInterface`.
+ * Classes implementing `Symfony\Component\EventDispatcher\EventSubscriberInterface` must live in an
+ * `EventSubscriber` namespace at any depth below `<root>`, and every class there must implement it.
  *
  * @api
  *
@@ -49,15 +49,15 @@ final readonly class SubscriberTest
     public function getRules(): iterable
     {
         foreach ($this->roots as $root) {
-            yield self::buildPlacementRule(
+            yield self::buildRolePlacementRule(
                 $root,
-                [self::selectByClassnameSuffix('Subscriber')],
+                [Selector::implements(EventSubscriberInterface::class)],
                 'EventSubscriber',
                 'Event subscribers',
             );
 
             yield self::buildMustImplementRule(
-                Selector::inNamespace($root . '\EventSubscriber'),
+                self::selectInRoleNamespace($root, 'EventSubscriber'),
                 EventSubscriberInterface::class,
                 'Event subscribers must implement Symfony\Component\EventDispatcher\EventSubscriberInterface.',
             );

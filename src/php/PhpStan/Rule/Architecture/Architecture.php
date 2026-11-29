@@ -520,7 +520,8 @@ final class Architecture
      * Build Symfony architecture rules.
      *
      * Creates framework-specific architecture tests for Symfony applications.
-     * Optionally supports modular Symfony structures by applying rules per module root.
+     * Each role folder is matched at any depth below the root, so a flat layout and feature modules
+     * (`<root>\User\Controller`) both pass. Named modules also have every top-level folder checked against the roles.
      *
      * Generated rules validate conventions for:
      *   - Controllers
@@ -538,8 +539,9 @@ final class Architecture
      *   - Dependency injection
      *
      * @param ?non-empty-string $root - root namespace, or null to read it from `autoload`
-     * @param list<non-empty-string> $modules - optional module names
+     * @param list<non-empty-string> $modules - optional module names, each checked for unknown top-level folders
      * @param list<non-empty-string> $except - namespaces the runtime host provides, exempt from the development-dependency rule
+     * @param bool $areServicesHttpAgnostic - whether services must not depend on `Symfony\Component\HttpFoundation`
      *
      * @return non-empty-list<PhpAtService> configured Symfony architecture rule services
      *
@@ -551,24 +553,30 @@ final class Architecture
      * ```php
      * $symfonyDefault = Architecture::symfony(root: 'Acme');
      * $symfonyModular = Architecture::symfony(root: 'Acme', modules: ['User', 'Email']);
+     * $symfonyStrict  = Architecture::symfony(root: 'Acme', areServicesHttpAgnostic: true);
      * ```
      */
-    public static function symfony(?string $root = null, array $modules = [], array $except = []): array
-    {
+    public static function symfony(
+        ?string $root = null,
+        array $modules = [],
+        array $except = [],
+        bool $areServicesHttpAgnostic = false,
+    ): array {
         $root    = self::resolveRoot($root);
         $modules = self::normalizeModuleNames($modules);
 
         self::assertNonEmptyModuleNames($modules);
         self::assertUniqueModuleNames($modules);
 
-        return [...self::baseline($root, except: $except), ...self::buildPresetServices(
-            $root,
-            $modules,
-            self::symfonyApplicationBase(...),
-            static fn (array $moduleRoots): array => [
-                PhpStan::configurePhpAtTest(SymfonyRoleFoldersExhaustiveTest::class, ['roots' => $moduleRoots]),
-            ],
-        )];
+        $moduleRoots = array_map(static fn (string $module): string => self::getModuleRoot($root, $module), $modules);
+
+        return [
+            ...self::baseline($root, except: $except),
+            ...self::symfonyApplicationBase([$root], $areServicesHttpAgnostic),
+            ...$moduleRoots === []
+                ? []
+                : [PhpStan::configurePhpAtTest(SymfonyRoleFoldersExhaustiveTest::class, ['roots' => $moduleRoots])],
+        ];
     }
 
     /**
@@ -580,6 +588,7 @@ final class Architecture
      * @param ?non-empty-string $root - root namespace, or null to read it from `autoload`
      * @param non-empty-string $application - namespace of the installing application
      * @param list<non-empty-string> $except - further namespaces the runtime host provides
+     * @param bool $areServicesHttpAgnostic - whether services must not depend on `Symfony\Component\HttpFoundation`
      *
      * @return non-empty-list<PhpAtService> configured architecture rule services
      *
@@ -595,12 +604,13 @@ final class Architecture
         ?string $root = null,
         string $application = self::DEFAULT_ROOT,
         array $except = [],
+        bool $areServicesHttpAgnostic = false,
     ): array {
         $root = self::resolveRoot($root);
 
         return [
             ...self::packageBase($root, $application, $except),
-            ...self::symfonyBase([$root]),
+            ...self::symfonyBase([$root], $areServicesHttpAgnostic),
         ];
     }
 
@@ -846,10 +856,10 @@ final class Architecture
      *
      * @return non-empty-list<PhpAtService>
      */
-    private static function symfonyApplicationBase(array $roots): array
+    private static function symfonyApplicationBase(array $roots, bool $areServicesHttpAgnostic): array
     {
         return [
-            ...self::symfonyBase($roots),
+            ...self::symfonyBase($roots, $areServicesHttpAgnostic),
             PhpStan::configurePhpAtTest(DataFixtureTest::class, ['roots' => $roots]),
         ];
     }
@@ -859,7 +869,7 @@ final class Architecture
      *
      * @return non-empty-list<PhpAtService>
      */
-    private static function symfonyBase(array $roots): array
+    private static function symfonyBase(array $roots, bool $areServicesHttpAgnostic): array
     {
         return [
             PhpStan::configurePhpAtTest(SymfonyControllerTest::class, ['roots' => $roots]),
@@ -873,7 +883,10 @@ final class Architecture
             PhpStan::configurePhpAtTest(MessageHandlerTest::class, ['roots' => $roots]),
             PhpStan::configurePhpAtTest(MessageTest::class, ['roots' => $roots]),
             PhpStan::configurePhpAtTest(EntityNoHttpFoundationTest::class, ['roots' => $roots]),
-            PhpStan::configurePhpAtTest(ServiceTest::class, ['roots' => $roots]),
+            PhpStan::configurePhpAtTest(ServiceTest::class, [
+                'roots'                   => $roots,
+                'areServicesHttpAgnostic' => $areServicesHttpAgnostic,
+            ]),
             PhpStan::configurePhpAtTest(EventListenerTest::class, ['roots' => $roots]),
             PhpStan::configurePhpAtTest(AuthenticatorTest::class, ['roots' => $roots]),
             PhpStan::configurePhpAtTest(NormalizerTest::class, ['roots' => $roots]),

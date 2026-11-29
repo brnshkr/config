@@ -48,7 +48,7 @@ final readonly class EntityNoHttpFoundationTest
     {
         foreach ($this->roots as $root) {
             yield self::buildNamespaceIsolationRule(
-                $root . '\Entity',
+                self::selectInRoleNamespace($root, 'Entity'),
                 'Symfony\Component\HttpFoundation',
                 'Entities must not depend on Symfony\Component\HttpFoundation.',
             );

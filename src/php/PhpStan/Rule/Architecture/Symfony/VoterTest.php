@@ -5,14 +5,13 @@ declare(strict_types=1);
 namespace Brnshkr\Config\PhpStan\Rule\Architecture\Symfony;
 
 use Brnshkr\Config\PhpStan\Rule\Trait\ArchitectureRuleTrait;
-use PHPat\Selector\Selector;
 use PHPat\Test\Attributes\TestRule;
 use PHPat\Test\Builder\BuildStep;
 
 /**
  * Enforce Symfony Security voter placement and base class.
  *
- * Classes named `*Voter` must live under `<root>\Security\Voter`, and every class in that
+ * Classes named `*Voter` must live in a `Security\Voter` namespace below `<root>`, and every class in that
  * folder must extend `Symfony\Component\Security\Core\Authorization\Voter\Voter`.
  *
  * @api
@@ -48,7 +47,7 @@ final readonly class VoterTest
     public function getRules(): iterable
     {
         foreach ($this->roots as $root) {
-            yield self::buildPlacementRule(
+            yield self::buildRolePlacementRule(
                 $root,
                 [self::selectByClassnameSuffix('Voter')],
                 'Security\Voter',
@@ -56,7 +55,7 @@ final readonly class VoterTest
             );
 
             yield self::buildMustExtendRule(
-                Selector::inNamespace($root . '\Security\Voter'),
+                self::selectInRoleNamespace($root, 'Security\Voter'),
                 'Symfony\Component\Security\Core\Authorization\Voter\Voter',
                 'Voters must extend Symfony\Component\Security\Core\Authorization\Voter\Voter.',
             );

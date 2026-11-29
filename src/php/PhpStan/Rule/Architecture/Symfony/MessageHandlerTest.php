@@ -5,15 +5,14 @@ declare(strict_types=1);
 namespace Brnshkr\Config\PhpStan\Rule\Architecture\Symfony;
 
 use Brnshkr\Config\PhpStan\Rule\Trait\ArchitectureRuleTrait;
-use PHPat\Selector\Selector;
 use PHPat\Test\Attributes\TestRule;
 use PHPat\Test\Builder\BuildStep;
 
 /**
  * Enforce Symfony Messenger handler placement and HTTP isolation.
  *
- * Classes annotated with `#[AsMessageHandler]` must live under `<root>\MessageHandler`, and handlers
- * may not depend on `Symfony\Component\HttpFoundation` — handlers run outside the HTTP lifecycle
+ * Classes carrying `#[AsMessageHandler]` on the class or a method must live in a `MessageHandler` namespace below
+ * `<root>`, and handlers may not depend on `Symfony\Component\HttpFoundation` — handlers run outside the HTTP lifecycle
  * (workers, schedulers, etc.).
  *
  * @api
@@ -49,15 +48,15 @@ final readonly class MessageHandlerTest
     public function getRules(): iterable
     {
         foreach ($this->roots as $root) {
-            yield self::buildPlacementRule(
+            yield self::buildRolePlacementRule(
                 $root,
-                [Selector::appliesAttribute('Symfony\Component\Messenger\Attribute\AsMessageHandler')],
+                [self::selectByAttribute('Symfony\Component\Messenger\Attribute\AsMessageHandler')],
                 'MessageHandler',
                 'Messenger handlers',
             );
 
             yield self::buildNamespaceIsolationRule(
-                $root . '\MessageHandler',
+                self::selectInRoleNamespace($root, 'MessageHandler'),
                 'Symfony\Component\HttpFoundation',
                 'Messenger handlers must not depend on Symfony\Component\HttpFoundation.',
             );

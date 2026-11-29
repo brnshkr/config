@@ -12,8 +12,9 @@ use PHPat\Test\Builder\BuildStep;
 /**
  * Enforce Symfony form type placement and base class.
  *
- * Classes named `*Type` that extend `Symfony\Component\Form\AbstractType` must live under
- * `<root>\Form\Type`, and every class in that folder must extend AbstractType.
+ * Classes named `*Type` that extend `Symfony\Component\Form\AbstractType`, and Symfony UX autocomplete fields
+ * (`#[AsEntityAutocompleteField]`, `#[AsAutocompleteField]`), must live under a `Form\Type` namespace below `<root>`,
+ * and every class in that folder must extend AbstractType.
  *
  * @api
  *
@@ -48,15 +49,23 @@ final readonly class FormTypeTest
     public function getRules(): iterable
     {
         foreach ($this->roots as $root) {
-            yield self::buildPlacementRule(
+            yield self::buildRolePlacementRule(
                 $root,
-                [self::selectByClassnameSuffix('Type'), Selector::extends('Symfony\Component\Form\AbstractType')],
+                [
+                    Selector::AnyOf(
+                        Selector::AllOf(self::selectByClassnameSuffix('Type'), Selector::extends('Symfony\Component\Form\AbstractType')),
+                        self::selectByAttribute(
+                            'Symfony\UX\Autocomplete\Form\AsEntityAutocompleteField',
+                            'Symfony\UX\Autocomplete\Form\AsAutocompleteField',
+                        ),
+                    ),
+                ],
                 'Form\Type',
                 'Form types',
             );
 
             yield self::buildMustExtendRule(
-                Selector::inNamespace($root . '\Form\Type'),
+                self::selectInRoleNamespace($root, 'Form\Type'),
                 'Symfony\Component\Form\AbstractType',
                 'Form types must extend Symfony\Component\Form\AbstractType.',
             );

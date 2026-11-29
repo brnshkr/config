@@ -16,7 +16,7 @@ use function sprintf;
  * Enforce Symfony UX Twig component placement and attribute.
  *
  * Classes annotated with `#[AsTwigComponent]` or `#[AsLiveComponent]` must live under
- * `<root>\Twig\Components`, and every concrete class in that folder must carry one of them.
+ * a `Twig\Components` namespace below `<root>`, and every concrete class in that folder must carry one of them.
  *
  * @api
  *
@@ -56,11 +56,11 @@ final readonly class TwigComponentTest
         );
 
         foreach ($this->roots as $root) {
-            yield self::buildPlacementRule($root, [$componentSelector], 'Twig\Components', 'Twig components');
+            yield self::buildRolePlacementRule($root, [$componentSelector], 'Twig\Components', 'Twig components');
 
             yield PHPat::rule()
                 ->classes(Selector::AllOf(
-                    self::selectInstantiableClasses(Selector::inNamespace($root . '\Twig\Components')),
+                    self::selectInstantiableClasses(self::selectInRoleNamespace($root, 'Twig\Components')),
                     Selector::Not($componentSelector),
                 ))
                 ->shouldNot()
