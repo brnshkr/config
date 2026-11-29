@@ -2337,9 +2337,6 @@ exports[`expected stylelint config > base: 1.css 1`] = `
       "lower",
       {
         "camelCaseSvgKeywords": true,
-        "ignoreKeywords": [
-          {},
-        ],
       },
     ],
     "value-keyword-layout-mappings": [

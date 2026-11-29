@@ -154,7 +154,6 @@ export const css = (projectDialect: Partial<CssDialect>): Config[] => {
           'lower',
           {
             camelCaseSvgKeywords: true,
-            ignoreKeywords: [/^geometricPrecision$/v],
           },
         ],
         'value-keyword-layout-mappings': 'flow-relative',
