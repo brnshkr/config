@@ -216,7 +216,7 @@ final class TestTool
             return [];
         }
 
-        $failedTestCases = new SimpleXMLElement($report)->xpath('//testcase[failure or error]');
+        $failedTestCases = (new SimpleXMLElement($report))->xpath('//testcase[failure or error]');
 
         if (!is_array($failedTestCases)) {
             throw Project::createUnexpectedOutputException('phpunit');

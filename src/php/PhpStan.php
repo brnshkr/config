@@ -78,6 +78,7 @@ use function array_column;
 use function array_diff;
 use function array_filter;
 use function array_find;
+use function array_flip;
 use function array_intersect;
 use function array_is_list;
 use function array_key_exists;
@@ -97,6 +98,7 @@ use function is_array;
 use function is_file;
 use function is_readable;
 use function is_string;
+use function iterator_to_array;
 use function ksort;
 use function serialize;
 use function sprintf;
@@ -290,7 +292,7 @@ final class PhpStan
 
         $analysisPaths = self::getAnalysisPaths($finder);
 
-        $phpStanConfig = new self()
+        $phpStanConfig = (new self())
             ->setLevel('max')
             ->setPaths($analysisPaths['paths'], $analysisPaths['excludedPaths'])
             ->addFileExtensions(FileFinder::MARKDOWN_EXTENSIONS)
@@ -2418,26 +2420,24 @@ final class PhpStan
             static fn (string $path): bool => Path::getDirectory(Str::toAbsolutePath($cwd, $path)) === $rootPath,
         ));
 
-        $directoryPaths = array_diff($analyzedPaths, $rootFilePaths)
-            |> array_values(...)
-            |> self::convertFilesToMinimalAnalysisPaths(...);
+        $directoryPaths = self::convertFilesToMinimalAnalysisPaths(array_values(array_diff($analyzedPaths, $rootFilePaths)));
 
         $pathsInDirectories = $directoryPaths === []
             ? []
-            : FileFinder::excludeIgnored(new Finder()->in($directoryPaths)->ignoreDotFiles(false))
-                ->filter(static fn (SymfonySplFileInfo $entry): bool => $entry->isLink() && $entry->isDir()
-                    ? !array_any(
-                        $analyzedPaths,
-                        static fn (string $path): bool => Str::startsWith($path, $entry->getPathname() . '/'),
-                    )
-                    : $entry->isFile() && in_array($entry->getExtension(), self::ANALYZED_FILE_EXTENSIONS, true))
-                |> iterator_to_array(...)
-                |> array_keys(...)
-        ;
+            : array_keys(iterator_to_array(
+                FileFinder::excludeIgnored((new Finder())->in($directoryPaths)->ignoreDotFiles(false))
+                    ->filter(static fn (SymfonySplFileInfo $entry): bool => $entry->isLink() && $entry->isDir()
+                        ? !array_any(
+                            $analyzedPaths,
+                            static fn (string $path): bool => Str::startsWith($path, $entry->getPathname() . '/'),
+                        )
+                        : $entry->isFile() && in_array($entry->getExtension(), self::ANALYZED_FILE_EXTENSIONS, true)),
+            ));
 
-        $excludedPaths = array_diff($pathsInDirectories, $analyzedPaths)
-            |> array_values(...)
-            |> (static fn (array $paths): array => self::convertFilesToMinimalExcludedPaths($paths, $analyzedPaths));
+        $excludedPaths = self::convertFilesToMinimalExcludedPaths(
+            array_values(array_diff($pathsInDirectories, $analyzedPaths)),
+            $analyzedPaths,
+        );
 
         return [
             'paths' => array_map(
@@ -2458,7 +2458,7 @@ final class PhpStan
      */
     private static function convertFilesToMinimalAnalysisPaths(array $files): array
     {
-        return array_map(
+        $parentPaths = array_map(
             static function (string $file): string {
                 $segments = Str::split($file, '/');
 
@@ -2467,16 +2467,18 @@ final class PhpStan
                 return Str::join($segments, '/');
             },
             $files,
-        )
-            |> array_unique(...)
-            |> (static fn (array $paths): array => array_filter($paths, static fn (string $path): bool => !Str::isEmpty($path)))
-            |> array_values(...)
-            |> (static fn (array $paths): array => array_filter($paths, static fn (string $path): bool => !array_any(
-                $paths,
-                static fn (string $ancestor): bool => $ancestor !== $path
-                    && Str::startsWith($path, Str::trim($ancestor, '/', 'end') . '/'),
-            )))
-            |> array_values(...);
+        );
+
+        $uniquePaths = array_values(array_filter(
+            array_unique($parentPaths),
+            static fn (string $path): bool => !Str::isEmpty($path),
+        ));
+
+        return array_values(array_filter($uniquePaths, static fn (string $path): bool => !array_any(
+            $uniquePaths,
+            static fn (string $ancestor): bool => $ancestor !== $path
+                && Str::startsWith($path, Str::trim($ancestor, '/', 'end') . '/'),
+        )));
     }
 
     /**
@@ -2487,19 +2489,15 @@ final class PhpStan
      */
     private static function convertFilesToMinimalExcludedPaths(array $excludedFiles, array $analyzedFiles): array
     {
-        $protectedDirectories = array_map(self::getAncestorDirectories(...), $analyzedFiles)
-            |> (static fn (array $directories): array => array_merge([], ...$directories))
-            |> array_flip(...);
+        $protectedDirectories = array_flip(array_merge([], ...array_map(self::getAncestorDirectories(...), $analyzedFiles)));
 
-        return array_map(
+        return array_values(array_unique(array_map(
             static fn (string $excludedFile): string => array_find(
                 self::getAncestorDirectories($excludedFile),
                 static fn (string $directory): bool => !isset($protectedDirectories[$directory]),
             ) ?: $excludedFile,
             $excludedFiles,
-        )
-            |> array_unique(...)
-            |> array_values(...);
+        )));
     }
 
     /**
@@ -2836,9 +2834,7 @@ final class PhpStan
             }
         }
 
-        return $conditionallyTaggedClasses
-            |> array_unique(...)
-            |> array_values(...);
+        return array_values(array_unique($conditionallyTaggedClasses));
     }
 
     /**
@@ -2857,10 +2853,8 @@ final class PhpStan
             $includePaths    = is_array($config) && is_array($config['includes'] ?? null) ? $config['includes'] : [];
 
             return [
-                'conditionalTags' => array_keys($conditionalTags)
-                    |> (static fn (array $classes): array => array_filter($classes, is_string(...)))
-                    |> array_values(...),
-                'includes' => array_values(array_filter($includePaths, is_string(...))),
+                'conditionalTags' => array_values(array_filter(array_keys($conditionalTags), is_string(...))),
+                'includes'        => array_values(array_filter($includePaths, is_string(...))),
             ];
         }
 

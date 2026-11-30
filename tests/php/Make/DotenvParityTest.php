@@ -69,7 +69,7 @@ final class DotenvParityTest extends TestCase
             $filesystem->dumpFile($directory . '/' . $fileName, $content);
         }
 
-        $symfonyOutput = new Process(
+        $symfonyOutput = (new Process(
             [
                 PHP_BINARY,
                 '-r',
@@ -81,7 +81,7 @@ final class DotenvParityTest extends TestCase
                 ...self::getBaselineEnvironment(),
                 ...$environment,
             ],
-        )->mustRun()->getOutput();
+        ))->mustRun()->getOutput();
 
         if (Str::startsWith($symfonyOutput, 'ERROR: ')) {
             $makeOutput = $this->runMake(['values'], $environment, $directory, doExpectFailure: true);

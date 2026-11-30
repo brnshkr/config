@@ -72,14 +72,12 @@ final class RuleDocsTest extends TestCase
 
         $phpRulesAsJsRules = array_map(
             static fn (string $phpRule): string => s($phpRule)->trimSuffix('Rule')->kebab()->toString(),
-            array_diff($this->getFileNames('src/php/PhpStan/Rule', '*Rule.php'), $phpOnlyRules)
-                |> array_values(...),
+            array_values(array_diff($this->getFileNames('src/php/PhpStan/Rule', '*Rule.php'), $phpOnlyRules)),
         );
 
         sort($phpRulesAsJsRules);
 
-        $jsRules = array_diff($this->getFileNames('src/js/eslint/configs/builtin', '*.ts'), self::JS_ONLY_RULES)
-            |> array_values(...);
+        $jsRules = array_values(array_diff($this->getFileNames('src/js/eslint/configs/builtin', '*.ts'), self::JS_ONLY_RULES));
 
         self::assertSame($jsRules, $phpRulesAsJsRules);
     }
@@ -89,7 +87,7 @@ final class RuleDocsTest extends TestCase
      */
     private function getFileNames(string $directory, string $namePattern): array
     {
-        $finder = new Finder()
+        $finder = (new Finder())
             ->files()
             ->in(Path::join(__DIR__, '../..', $directory))
             ->depth(0)

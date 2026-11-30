@@ -18,7 +18,7 @@ final class ModuleToolTest extends TestCase
 {
     public function testAPartTooLongToPrintIsReplacedByTheCallThatPrintsIt(): void
     {
-        $config = new ModuleTool()->printModuleConfig('phpstan');
+        $config = (new ModuleTool())->printModuleConfig('phpstan');
 
         self::assertLessThanOrEqual(Project::MAX_OUTPUT_LENGTH, Str::length($config));
         self::assertMatchesRegularExpression('/^services: Omitted \d+ characters\. Run `brnshkr-module-config --module=phpstan --section=services`\.$/m', $config);
@@ -26,14 +26,14 @@ final class ModuleToolTest extends TestCase
 
     public function testASectionPathPrintsTheValueItReaches(): void
     {
-        self::assertSame('parameters.level: max', new ModuleTool()->printModuleConfig('phpstan', 'parameters.level'));
+        self::assertSame('parameters.level: max', (new ModuleTool())->printModuleConfig('phpstan', 'parameters.level'));
     }
 
     public function testAnUnknownSectionListsTheSectionsBesideIt(): void
     {
         self::assertStringContainsString(
             'Unknown section \"parameters.levle\". Allowed sections are: \"parameters.level\"',
-            new ModuleTool()->printModuleConfig('phpstan', 'parameters.levle'),
+            (new ModuleTool())->printModuleConfig('phpstan', 'parameters.levle'),
         );
     }
 }

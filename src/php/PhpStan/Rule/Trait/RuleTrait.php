@@ -118,7 +118,7 @@ trait RuleTrait
         $parserConfig = new ParserConfig(['lines' => true]);
         $tags         = [];
 
-        foreach (self::createPhpDocParser($parserConfig)->parse(new TokenIterator(new Lexer($parserConfig)->tokenize($docText)))->getTags() as $phpDocTagNode) {
+        foreach (self::createPhpDocParser($parserConfig)->parse(new TokenIterator((new Lexer($parserConfig))->tokenize($docText)))->getTags() as $phpDocTagNode) {
             $value     = $phpDocTagNode->value;
             $startLine = $phpDocTagNode->getAttribute(Attribute::START_LINE);
             $endLine   = $phpDocTagNode->getAttribute(Attribute::END_LINE);
@@ -156,9 +156,9 @@ trait RuleTrait
     private static function addDocTag(?Doc $doc, string $tagName, bool $isAfterVisibilityTag): string
     {
         $parserConfig = new ParserConfig(['lines' => true, 'indexes' => true]);
-        $tokens       = new TokenIterator(new Lexer($parserConfig)->tokenize($doc?->getText() ?? '/** */'));
+        $tokens       = new TokenIterator((new Lexer($parserConfig))->tokenize($doc?->getText() ?? '/** */'));
         $phpDocNode   = self::createPhpDocParser($parserConfig)->parse($tokens);
-        $editedNode   = new NodeTraverser([new CloningVisitor()])->traverse([$phpDocNode])[0] ?? null;
+        $editedNode   = (new NodeTraverser([new CloningVisitor()]))->traverse([$phpDocNode])[0] ?? null;
 
         if (!$editedNode instanceof PhpDocNode) {
             throw new UnreachableException('A cloned PHPDoc is a PHPDoc.');
@@ -187,7 +187,7 @@ trait RuleTrait
 
         $editedNode->children = $children;
 
-        return new Printer()->printFormatPreserving($editedNode, $phpDocNode, $tokens);
+        return (new Printer())->printFormatPreserving($editedNode, $phpDocNode, $tokens);
     }
 
     private static function createPhpDocParser(ParserConfig $parserConfig): PhpDocParser

@@ -29,7 +29,7 @@ final class ProperNameRuleTest extends TestCase
 
         $ruleset->addRule(new ProperNameRule());
 
-        $fixedTemplate = new Fixer(new Tokenizer(new StubbedEnvironment()))->fixFile(
+        $fixedTemplate = (new Fixer(new Tokenizer(new StubbedEnvironment())))->fixFile(
             "{# Built on Symfony and Github, served by caddy. #}\n<p>Github</p>\n",
             $ruleset,
         );

@@ -105,7 +105,7 @@ final class ModuleTool
         }
 
         $result = Project::runTarget('composer', [
-            'ARGS' => new PrintModuleConfigCommand()->getName() . ' ' . $resolvedModule->value . ' --path=' . escapeshellarg($configPath),
+            'ARGS' => (new PrintModuleConfigCommand())->getName() . ' ' . $resolvedModule->value . ' --path=' . escapeshellarg($configPath),
         ]);
 
         if ($result['exitCode'] !== 0) {

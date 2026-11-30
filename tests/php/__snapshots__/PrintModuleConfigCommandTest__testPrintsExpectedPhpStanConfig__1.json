@@ -312,6 +312,7 @@
                     "symfony/var-exporter": "./vendor/symfony/var-exporter",
                     "symfony/yaml": "./vendor/symfony/yaml",
                     "ta-tikoma/phpunit-architecture-test": "./vendor/ta-tikoma/phpunit-architecture-test",
+                    "theseer/tokenizer": "./vendor/theseer/tokenizer",
                     "twig/twig": "./vendor/twig/twig",
                     "webmozart/assert": "./vendor/webmozart/assert"
                 },

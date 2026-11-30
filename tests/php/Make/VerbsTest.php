@@ -138,7 +138,7 @@ final class VerbsTest extends TestCase
 
         $this->runMake(['check', 'CI_SUMMARY_FILE=' . $summaryPath], directory: $directory);
 
-        self::assertStringContainsString('| `phpstan-dry-run` | ✅ |', new Filesystem()->readFile($summaryPath));
+        self::assertStringContainsString('| `phpstan-dry-run` | ✅ |', (new Filesystem())->readFile($summaryPath));
     }
 
     public function testAnAnnouncementCanBeRewordedOrSilenced(): void

@@ -74,7 +74,7 @@ final readonly class ProjectKernel
             return getcwd() ?: '.';
         }
 
-        return new Filesystem()->readlink($projectPath, true) ?: (getcwd() ?: '.');
+        return (new Filesystem())->readlink($projectPath, true) ?: (getcwd() ?: '.');
     }
 
     /**
@@ -164,7 +164,7 @@ final readonly class ProjectKernel
 
         $path = sprintf('%s/../../../%s/%s/%s.php', __DIR__, ProjectDirectory::DEFAULT_CONFIG_DIRECTORY, self::LOADER_DIRECTORY, $name);
 
-        return new Filesystem()->readlink($path, true) ?: $path;
+        return (new Filesystem())->readlink($path, true) ?: $path;
     }
 
     /**

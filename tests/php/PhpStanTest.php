@@ -443,7 +443,7 @@ final class PhpStanTest extends TestCase
 
         try {
             $parameters          = PhpStan::getConfig()['parameters'];
-            $followingParameters = PhpStan::getConfig(new Finder()->in('.')->followLinks())['parameters'];
+            $followingParameters = PhpStan::getConfig((new Finder())->in('.')->followLinks())['parameters'];
         } finally {
             chdir($previousDirectory);
         }

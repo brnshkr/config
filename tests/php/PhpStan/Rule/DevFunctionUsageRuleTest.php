@@ -43,8 +43,8 @@ final class DevFunctionUsageRuleTest extends AbstractRuleTestCase
     {
         return new DevFunctionUsageRule(
             self::getContainer()->getByType(ReflectionProvider::class),
-            ['acme/dumper' => (string) new Filesystem()->readlink(self::FIXTURE_DIRECTORY . '/packages/acme/dumper', true)],
-            [(string) new Filesystem()->readlink(self::FIXTURE_DIRECTORY . '/tests', true)],
+            ['acme/dumper' => (string) (new Filesystem())->readlink(self::FIXTURE_DIRECTORY . '/packages/acme/dumper', true)],
+            [(string) (new Filesystem())->readlink(self::FIXTURE_DIRECTORY . '/tests', true)],
         );
     }
 }

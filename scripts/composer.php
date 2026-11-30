@@ -14,5 +14,5 @@ require __DIR__ . '/../vendor/autoload.php';
 
 $application = new Application();
 
-$application->addCommands(new CommandProvider()->getCommands());
+$application->addCommands((new CommandProvider())->getCommands());
 $application->run();

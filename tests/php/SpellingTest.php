@@ -92,7 +92,7 @@ final class SpellingTest extends TestCase
     public function testRejectsAnAllowedWordAlreadyAllowedEverywhere(): void
     {
         $this->expectException(RuntimeException::class);
-        $this->expectExceptionMessageIsOrContains('is already covered by "analyse"');
+        $this->expectExceptionMessage('is already covered by "analyse"');
 
         Spelling::scan(
             $this->getRepositoryRoot(),
@@ -112,7 +112,7 @@ final class SpellingTest extends TestCase
     public function testRejectsAnAllowedWordAGlobKeyAlreadyAllows(): void
     {
         $this->expectException(RuntimeException::class);
-        $this->expectExceptionMessageIsOrContains('under "tests/php/Fixtures/Spelling/prose.md" is already covered by "analyse"');
+        $this->expectExceptionMessage('under "tests/php/Fixtures/Spelling/prose.md" is already covered by "analyse"');
 
         Spelling::scan(
             $this->getRepositoryRoot(),
@@ -124,7 +124,7 @@ final class SpellingTest extends TestCase
     public function testRejectsALineSuppressionTheWholeFileAlreadyAllows(): void
     {
         $this->expectException(RuntimeException::class);
-        $this->expectExceptionMessageIsOrContains('Allowed word "analyse:9"');
+        $this->expectExceptionMessage('Allowed word "analyse:9"');
 
         Spelling::scan(
             $this->getRepositoryRoot(),
@@ -136,7 +136,7 @@ final class SpellingTest extends TestCase
     public function testRejectsALineSuppressionABroaderLineListAlreadyAllows(): void
     {
         $this->expectException(RuntimeException::class);
-        $this->expectExceptionMessageIsOrContains('is already covered by "analyse:9,11"');
+        $this->expectExceptionMessage('is already covered by "analyse:9,11"');
 
         Spelling::scan(
             $this->getRepositoryRoot(),
@@ -170,13 +170,13 @@ final class SpellingTest extends TestCase
             $filesystem->dumpFile($repositoryRoot . '/' . $filePath, "colour\n");
         }
 
-        new SymfonyProcess([
+        (new SymfonyProcess([
             'git',
             'init',
             '--quiet',
-        ], $repositoryRoot)->mustRun();
+        ], $repositoryRoot))->mustRun();
 
-        new SymfonyProcess([
+        (new SymfonyProcess([
             'git',
             'add',
             '--',
@@ -185,13 +185,11 @@ final class SpellingTest extends TestCase
             'notes.txt',
             'tests/fixtures/notes.md',
             'gone.md',
-        ], $repositoryRoot)->mustRun();
+        ], $repositoryRoot))->mustRun();
 
         $filesystem->remove($repositoryRoot . '/gone.md');
 
-        $paths = array_column(Spelling::scan($repositoryRoot), 'path')
-            |> array_unique(...)
-            |> array_values(...);
+        $paths = array_values(array_unique(array_column(Spelling::scan($repositoryRoot), 'path')));
 
         self::assertSame(['Makefile', 'notes.md'], $paths);
     }
@@ -200,10 +198,10 @@ final class SpellingTest extends TestCase
     {
         $directory = $this->createTemporaryRoot(self::TEMPORARY_ROOT_PREFIX);
 
-        new Filesystem()->dumpFile($directory . '/.git', 'no repository');
+        (new Filesystem())->dumpFile($directory . '/.git', 'no repository');
 
         $this->expectException(RuntimeException::class);
-        $this->expectExceptionMessageIsOrContains(sprintf('"git ls-files -z" failed in "%s" with exit code 128.', $directory));
+        $this->expectExceptionMessage(sprintf('"git ls-files -z" failed in "%s" with exit code 128.', $directory));
 
         Spelling::scan($directory);
     }
@@ -213,7 +211,7 @@ final class SpellingTest extends TestCase
     public function testRejectsAMalformedStemSuffixSetting(string $configPath, string $message): void
     {
         $this->expectException(RuntimeException::class);
-        $this->expectExceptionMessageIsOrContains($message);
+        $this->expectExceptionMessage($message);
 
         $this->scanCorpus($configPath);
     }

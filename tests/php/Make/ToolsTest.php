@@ -186,8 +186,8 @@ final class ToolsTest extends TestCase
 
         $codeBlocksDirectory = $this->getFixtureCopy(self::LINTERS_DIRECTORY) . '/.cache/shellcheck.cache/docs/usage.md';
 
-        $this->assertMatchesSnapshot(new Filesystem()->readFile($codeBlocksDirectory . '/4.sh'));
-        $this->assertMatchesSnapshot(new Filesystem()->readFile($codeBlocksDirectory . '/16.sh'));
+        $this->assertMatchesSnapshot((new Filesystem())->readFile($codeBlocksDirectory . '/4.sh'));
+        $this->assertMatchesSnapshot((new Filesystem())->readFile($codeBlocksDirectory . '/16.sh'));
         self::assertFileDoesNotExist($codeBlocksDirectory . '/10.sh');
         self::assertFileDoesNotExist($codeBlocksDirectory . '/21.sh');
     }
@@ -205,7 +205,7 @@ final class ToolsTest extends TestCase
     {
         $lintersDirectory = $this->getFixtureCopy(self::LINTERS_DIRECTORY);
 
-        new Filesystem()->remove($lintersDirectory . '/docker/app.Dockerfile');
+        (new Filesystem())->remove($lintersDirectory . '/docker/app.Dockerfile');
 
         $result = $this->runMake(
             ['hadolint-list'],
@@ -252,10 +252,10 @@ final class ToolsTest extends TestCase
         $filesystem     = new Filesystem();
 
         self::commitInto($toolsDirectory, 'chore(init): start');
-        new Process(['git', 'update-ref', 'refs/remotes/origin/master', 'HEAD'], $toolsDirectory)->mustRun();
+        (new Process(['git', 'update-ref', 'refs/remotes/origin/master', 'HEAD'], $toolsDirectory))->mustRun();
         $filesystem->remove($toolsDirectory . '/.git/COMMIT_EDITMSG');
 
-        $commit = Str::trim(new Process(['git', 'rev-parse', 'HEAD'], $toolsDirectory)->mustRun()->getOutput());
+        $commit = Str::trim((new Process(['git', 'rev-parse', 'HEAD'], $toolsDirectory))->mustRun()->getOutput());
 
         if (isset($environment['GITHUB_EVENT_PATH'])) {
             $eventPath = $toolsDirectory . '/event.json';

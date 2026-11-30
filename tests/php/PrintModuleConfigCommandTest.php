@@ -229,9 +229,7 @@ final class PrintModuleConfigCommandTest extends TestCase
             }
         }
 
-        self::$trackedPaths = $trackedPaths
-            |> array_unique(...)
-            |> array_values(...);
+        self::$trackedPaths = array_values(array_unique($trackedPaths));
 
         return self::$trackedPaths;
     }
@@ -244,10 +242,10 @@ final class PrintModuleConfigCommandTest extends TestCase
         $application = new Application();
 
         $application->setAutoExit(false);
-        $application->addCommands(new CommandProvider()->getCommands());
+        $application->addCommands((new CommandProvider())->getCommands());
 
         $arrayInput = new ArrayInput([
-            'command' => new PrintModuleConfigCommand()->getName(),
+            'command' => (new PrintModuleConfigCommand())->getName(),
             ...$arguments,
         ]);
 
@@ -267,8 +265,6 @@ final class PrintModuleConfigCommandTest extends TestCase
 
         self::assertSame(0, $exitCode);
 
-        return Json::decode($output, isAssociative: false)
-            |> self::removeUntrackedPaths(...)
-            |> Json::encode(...);
+        return Json::encode(self::removeUntrackedPaths(Json::decode($output, isAssociative: false)));
     }
 }

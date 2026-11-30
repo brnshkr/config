@@ -43,7 +43,7 @@ trait TemporaryRootTrait
             }
         }
 
-        new Filesystem()->remove($this->temporaryRoots);
+        (new Filesystem())->remove($this->temporaryRoots);
     }
 
     /**
@@ -71,7 +71,7 @@ trait TemporaryRootTrait
     {
         $temporaryRoot = $this->createTemporaryRoot($prefix);
 
-        new Filesystem()->mkdir($temporaryRoot);
+        (new Filesystem())->mkdir($temporaryRoot);
 
         return $temporaryRoot . '/ran';
     }
@@ -92,7 +92,7 @@ trait TemporaryRootTrait
         self::$hasRemovedStaleTemporaryRoots = true;
 
         try {
-            $staleRoots = new Finder()
+            $staleRoots = (new Finder())
                 ->directories()
                 ->in(self::getTemporaryDirectory())
                 ->depth(0)
@@ -102,6 +102,6 @@ trait TemporaryRootTrait
             return;
         }
 
-        new Filesystem()->remove($staleRoots);
+        (new Filesystem())->remove($staleRoots);
     }
 }

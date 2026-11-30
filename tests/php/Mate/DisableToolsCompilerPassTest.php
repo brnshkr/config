@@ -37,7 +37,7 @@ final class DisableToolsCompilerPassTest extends TestCase
             ],
         ]);
 
-        new DisableToolsCompilerPass()->process($containerBuilder);
+        (new DisableToolsCompilerPass())->process($containerBuilder);
 
         $disabledFeatures = $containerBuilder->getParameter('mate.disabled_features');
         $packageFullName  = self::getPackageFullName();
@@ -53,12 +53,12 @@ final class DisableToolsCompilerPassTest extends TestCase
     {
         $toolNames = [];
 
-        foreach (new Finder()->files()->in(__DIR__ . '/../../../src/php/Mate/Tool')->name('*.php') as $file) {
+        foreach ((new Finder())->files()->in(__DIR__ . '/../../../src/php/Mate/Tool')->name('*.php') as $file) {
             $className = 'Brnshkr\Config\Mate\Tool\\' . $file->getFilenameWithoutExtension();
 
             self::assertTrue(class_exists($className));
 
-            foreach (new ReflectionClass($className)->getMethods() as $reflectionMethod) {
+            foreach ((new ReflectionClass($className))->getMethods() as $reflectionMethod) {
                 foreach ($reflectionMethod->getAttributes(MateTool::class) as $reflectionAttribute) {
                     $toolNames[] = $reflectionAttribute->newInstance()->name;
                 }

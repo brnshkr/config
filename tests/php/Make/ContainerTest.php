@@ -292,7 +292,7 @@ final class ContainerTest extends TestCase
     {
         $markerPath = $this->createFixtureRoot() . '/.dockerenv';
 
-        new Filesystem()->dumpFile($markerPath, '');
+        (new Filesystem())->dumpFile($markerPath, '');
 
         $inside = $this->runMake(
             ['detect', 'IS_IN_CONTAINER=', '_CONTAINER_MARKERS=' . $markerPath],

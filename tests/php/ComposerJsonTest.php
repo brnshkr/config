@@ -99,7 +99,7 @@ final class ComposerJsonTest extends TestCase
 
     public function testADevelopmentOnlyPackageIsFoundInTheVendorDirectory(): void
     {
-        $vendorDirectory = new Filesystem()->readlink(__DIR__ . '/Fixtures/ComposerJson/transitive', true) . '/vendor';
+        $vendorDirectory = (new Filesystem())->readlink(__DIR__ . '/Fixtures/ComposerJson/transitive', true) . '/vendor';
 
         self::assertSame([
             'acme/direct-dev'     => $vendorDirectory . '/acme/direct-dev',
@@ -121,14 +121,14 @@ final class ComposerJsonTest extends TestCase
     {
         $directory = __DIR__ . '/Fixtures/ComposerJson/renamed';
 
-        self::assertSame([new Filesystem()->readlink($directory, true)], ComposerJson::forPath($directory . '/acme.json')->getDevelopmentDirectories());
+        self::assertSame([(new Filesystem())->readlink($directory, true)], ComposerJson::forPath($directory . '/acme.json')->getDevelopmentDirectories());
     }
 
     public function testAnAbsoluteVendorDirectoryIsTakenAsIs(): void
     {
         $manifest = $this->createTemporaryRoot(self::TEMPORARY_ROOT_PREFIX) . '/composer.json';
 
-        new Filesystem()->dumpFile($manifest, Json::encode([
+        (new Filesystem())->dumpFile($manifest, Json::encode([
             'require-dev' => ['acme/direct-dev' => '^1.0'],
             'config'      => ['vendor-dir' => __DIR__ . '/Fixtures/ComposerJson/transitive/vendor'],
         ]));
@@ -153,7 +153,7 @@ final class ComposerJsonTest extends TestCase
         self::assertNull($composerJson->getPackageFullName());
 
         $this->expectException(RuntimeException::class);
-        $this->expectExceptionMessageIsOrContains('Package name not found in "composer.json".');
+        $this->expectExceptionMessage('Package name not found in "composer.json".');
 
         $composerJson->getPackageName();
     }

@@ -22,26 +22,26 @@ final class QualityToolTest extends TestCase
     #[After]
     public function removeThePage(): void
     {
-        new Filesystem()->remove(Project::getRootDirectory() . '/' . self::PAGE_PATH);
+        (new Filesystem())->remove(Project::getRootDirectory() . '/' . self::PAGE_PATH);
     }
 
     public function testAFixFlagIsRefusedInADryRun(): void
     {
         self::assertStringContainsString(
             'The \"--fix\" option cannot be used in a dry run.',
-            new QualityTool()->runQualityTool('eslint', arguments: '\'--fix\' ./src/user.ts'),
+            (new QualityTool())->runQualityTool('eslint', arguments: '\'--fix\' ./src/user.ts'),
         );
     }
 
     public function testADryRunAnswersOneRowPerFinding(): void
     {
-        new Filesystem()->dumpFile(Project::getRootDirectory() . '/' . self::PAGE_PATH, "#Acme\n");
+        (new Filesystem())->dumpFile(Project::getRootDirectory() . '/' . self::PAGE_PATH, "#Acme\n");
 
         self::assertSame(
             "exitCode: 1\nfindings[2]{file,line,rule,message}:\n"
             . "  docs/quality-tool-test.md,1,no-missing-space-atx,\"No space after hash on atx style heading [Context: \\\"#Acme\\\"]\"\n"
             . '  docs/quality-tool-test.md,1,first-line-heading,"First line in a file should be a top-level heading [Context: \"#Acme\"]"',
-            new QualityTool()->runQualityTool('markdownlint', arguments: './' . self::PAGE_PATH),
+            (new QualityTool())->runQualityTool('markdownlint', arguments: './' . self::PAGE_PATH),
         );
     }
 }

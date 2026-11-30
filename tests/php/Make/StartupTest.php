@@ -96,7 +96,7 @@ final class StartupTest extends TestCase
         $filesystem       = new Filesystem();
 
         $filesystem->dumpFile($startupDirectory . '/.gitignore', "/.claude/\n/node_modules/\n/vendor/\n*.local.*\n");
-        new Process(['git', 'add', '.gitignore'], $startupDirectory)->mustRun();
+        (new Process(['git', 'add', '.gitignore'], $startupDirectory))->mustRun();
         self::commitInto($startupDirectory, 'chore(init): ignore local files');
 
         foreach ([
