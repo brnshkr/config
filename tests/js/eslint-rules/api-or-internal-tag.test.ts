@@ -10,7 +10,7 @@ import {
 } from '#eslint/configs/builtin/api-or-internal-tag.ts';
 
 import { TAG_API, TAG_INTERNAL } from '#eslint/utils/jsdoc.ts';
-import { clearPublicApiResolutionCache } from '#eslint/utils/public-api.ts';
+import { clearPublicApiResolutionCache } from '#eslint/utils/package/public-api.ts';
 import { extractPhpStringConstants, readPhpRuleSource } from '#tests/utils/php-rule.ts';
 import { createRuleCaseBuilders, runJsRuleTests, runTsRuleTests } from '#tests/utils/rule-tester.ts';
 
@@ -33,7 +33,7 @@ beforeEach(() => {
   clearPublicApiResolutionCache();
 });
 
-// NOTICE: the trait also declares the named-argument tags, which back rules that exist only in PHP
+// NOTICE: The trait also declares the named-argument tags, which back rules that exist only in PHP
 // because named arguments have no JavaScript equivalent. They are excluded by name rather than by
 // weakening the assertion, so a tag added on the PHP side still fails here until someone decides.
 const PHP_ONLY_TAGS = new Set<string>(['named-arguments', 'no-named-arguments']);

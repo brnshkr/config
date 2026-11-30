@@ -2,8 +2,10 @@
  * @internal @brnshkr/config/eslint
  */
 
+import { REQUIRED_ATTRIBUTES } from '#eslint/configs/html.ts';
+import { MAX_LEN_OPTIONS } from '#eslint/configs/style.ts';
 import { getTypeAwareIgnores } from '#eslint/configs/typescript.ts';
-import { FILE_NAMES_TO_IGNORE } from '#eslint/configs/unicorn.ts';
+import { FILE_NAMES_TO_IGNORE, getNameReplacements } from '#eslint/configs/unicorn.ts';
 import { MAIN_SCOPES, SUB_SCOPES } from '#eslint/types/scopes.ts';
 import { buildConfigName } from '#eslint/utils/config.ts';
 
@@ -14,7 +16,9 @@ import {
   GLOB_DTS,
   GLOB_EXAMPLES,
   GLOB_HTML_FILES,
+  GLOB_HTML_TWIG,
   GLOB_JSDOC_EXPRESSION_FILES,
+  GLOB_MAIL_DIRECTORIES,
   GLOB_MD_CODE_BLOCKS,
   GLOB_SCRIPT_FILES,
   GLOB_STYLELINT_CONFIG,
@@ -37,6 +41,7 @@ import {
 import { doesTsConfigExist, resolveTsConfigPath } from '#eslint/utils/tsconfig.ts';
 import { doAllPackagesExist } from '#shared/utils/module.ts';
 import { packageOrganization } from '#shared/utils/package-json.ts';
+import { isPackageInstalled } from '#shared/utils/resolve.ts';
 
 import type { Config } from '#eslint/types/config.ts';
 import type { TypescriptOptions } from '#eslint/types/options.ts';
@@ -82,28 +87,30 @@ const buildTsOverrides = (): Config[] => (isModuleEnabled(MODULES.typescript)
         strict: 'off',
       },
     },
-    ...(isModuleEnabled(MODULES.import) || isModuleEnabled(MODULES.node))
-      ? [{
-        name: buildConfigName(MAIN_SCOPES.OVERRIDES, `${MAIN_SCOPES.TYPESCRIPT}/imports`),
-        files: GLOB_SCRIPT_FILES,
-        ignores: [GLOB_MD_CODE_BLOCKS],
-        rules: {
-          ...isModuleEnabled(MODULES.import)
-            ? {
-              'import/default': 'off',
-              'import/named': 'off',
-              'import/no-named-as-default-member': 'off',
-              'import/no-unresolved': 'off',
-            }
-            : {},
-          ...isModuleEnabled(MODULES.node)
-            ? {
-              'node/no-missing-import': 'off',
-            }
-            : {},
-        },
-      } satisfies Config]
-      : [],
+    ...((isModuleEnabled(MODULES.import) || isModuleEnabled(MODULES.node))
+      ? [
+        {
+          name: buildConfigName(MAIN_SCOPES.OVERRIDES, `${MAIN_SCOPES.TYPESCRIPT}/imports`),
+          files: GLOB_SCRIPT_FILES,
+          ignores: [GLOB_MD_CODE_BLOCKS],
+          rules: {
+            ...(isModuleEnabled(MODULES.import)
+              ? {
+                'import/default': 'off',
+                'import/named': 'off',
+                'import/no-named-as-default-member': 'off',
+                'import/no-unresolved': 'off',
+              }
+              : {}),
+            ...(isModuleEnabled(MODULES.node)
+              ? {
+                'node/no-missing-import': 'off',
+              }
+              : {}),
+          },
+        } satisfies Config,
+      ]
+      : []),
     {
       name: buildConfigName(MAIN_SCOPES.OVERRIDES, `${MAIN_SCOPES.TYPESCRIPT}/dts`),
       files: [GLOB_DTS],
@@ -146,7 +153,9 @@ const buildTypeUnawareJsdocOverrides = (typescriptOptions?: Partial<TypescriptOp
     return [];
   }
 
-  const typeUnawareFiles = isTypeAware(typescriptOptions) ? getTypeAwareIgnores(typescriptOptions) : GLOB_SCRIPT_FILES;
+  const typeUnawareFiles = isTypeAware(typescriptOptions)
+    ? getTypeAwareIgnores(typescriptOptions)
+    : GLOB_SCRIPT_FILES;
 
   return typeUnawareFiles.length > 0
     ? [
@@ -195,13 +204,61 @@ const buildUnicornOverrides = (): Config[] => (isModuleEnabled(MODULES.unicorn)
         ...GLOB_SCRIPT_FILES.map((glob) => `**/errors/${glob}`),
       ],
       rules: {
-        'unicorn/filename-case': ['error', {
-          case: 'pascalCase',
-          checkDirectories: false,
-          ignore: FILE_NAMES_TO_IGNORE,
-        }],
+        'unicorn/filename-case': [
+          'error',
+          {
+            case: 'pascalCase',
+            checkDirectories: false,
+            ignore: FILE_NAMES_TO_IGNORE,
+          },
+        ],
       },
     },
+    ...(isModuleEnabled(MODULES.html)
+      ? [
+        {
+          name: buildConfigName(MAIN_SCOPES.OVERRIDES, `${MAIN_SCOPES.UNICORN}/template-bundles`),
+          files: [`**/templates/bundles/${GLOB_HTML_TWIG}`],
+          rules: {
+            'unicorn/filename-case': 'off',
+          },
+        } satisfies Config,
+        {
+          name: buildConfigName(MAIN_SCOPES.OVERRIDES, `${MAIN_SCOPES.UNICORN}/template-components`),
+          files: [`**/templates/components/${GLOB_HTML_TWIG}`],
+          rules: {
+            'unicorn/filename-case': [
+              'error',
+              {
+                case: 'pascalCase',
+                directoryRoots: ['templates/components'],
+                ignore: FILE_NAMES_TO_IGNORE,
+              },
+            ],
+          },
+        } satisfies Config,
+        {
+          name: buildConfigName(MAIN_SCOPES.OVERRIDES, `${MAIN_SCOPES.UNICORN}/html-names`),
+          files: GLOB_HTML_FILES,
+          rules: {
+            'unicorn/name-replacements': getNameReplacements([
+              String.raw`[\[(]`,
+              ...(isModuleEnabled(MODULES.tailwind)
+                ? [
+                  '-e(?:-|$)',
+                ]
+                : []),
+              ...(isPackageInstalled('daisyui')
+                ? [
+                  '(?:^|:)btn(?:-|$)',
+                  '(?:^|:)pika-prev$',
+                ]
+                : []),
+            ]),
+          },
+        } satisfies Config,
+      ]
+      : []),
     {
       name: buildConfigName(MAIN_SCOPES.OVERRIDES, `${MAIN_SCOPES.UNICORN}/stylelint`),
       files: [GLOB_STYLELINT_CONFIG],
@@ -227,23 +284,25 @@ const buildSecurityOverrides = (): Config[] => ((isModuleEnabled(MODULES.securit
 const buildJsdocOverrides = (): Config[] => (isModuleEnabled(MODULES.jsdoc)
   ? [
     ...(isModuleEnabled(BUILTIN_MODULE)
-      ? [{
-        name: buildConfigName(MAIN_SCOPES.OVERRIDES, `${MAIN_SCOPES.JSDOC}/internal-tag`),
-        files: GLOB_SCRIPT_FILES,
-        settings: {
-          jsdoc: {
-            structuredTags: {
-              internal: {
-                name: 'text',
-                type: false,
+      ? [
+        {
+          name: buildConfigName(MAIN_SCOPES.OVERRIDES, `${MAIN_SCOPES.JSDOC}/internal-tag`),
+          files: GLOB_SCRIPT_FILES,
+          settings: {
+            jsdoc: {
+              structuredTags: {
+                internal: {
+                  name: 'text',
+                  type: false,
+                },
               },
             },
           },
-        },
-        rules: {
-          'jsdoc/empty-tags': 'off',
-        },
-      } satisfies Config]
+          rules: {
+            'jsdoc/empty-tags': 'off',
+          },
+        } satisfies Config,
+      ]
       : []),
     {
       name: buildConfigName(MAIN_SCOPES.OVERRIDES, `${MAIN_SCOPES.JSDOC}/${SUB_SCOPES.EXAMPLES}`),
@@ -295,36 +354,46 @@ const buildSvelteOverrides = (): Config[] => (isModuleEnabled(MODULES.svelte)
         'no-self-assign': 'off',
         'import/no-rename-default': 'off',
         'import/unambiguous': 'off',
-        'svelte/comment-directive': ['error', {
-          reportUnusedDisableDirectives: true,
-        }],
+        'svelte/comment-directive': [
+          'error',
+          {
+            reportUnusedDisableDirectives: true,
+          },
+        ],
         'svelte/system': 'error',
       },
     },
     ...(isModuleEnabled(MODULES.unicorn)
-      ? [{
-        name: buildConfigName(MAIN_SCOPES.OVERRIDES, `${MAIN_SCOPES.SVELTE}/components`),
-        files: [
-          `**/components/${GLOB_SVELTE}`,
-        ],
-        rules: {
-          'unicorn/filename-case': ['error', {
-            case: 'pascalCase',
-            checkDirectories: false,
-          }],
-        },
-      } satisfies Config]
+      ? [
+        {
+          name: buildConfigName(MAIN_SCOPES.OVERRIDES, `${MAIN_SCOPES.SVELTE}/components`),
+          files: [
+            `**/components/${GLOB_SVELTE}`,
+          ],
+          rules: {
+            'unicorn/filename-case': [
+              'error',
+              {
+                case: 'pascalCase',
+                checkDirectories: false,
+              },
+            ],
+          },
+        } satisfies Config,
+      ]
       : []),
     ...((isModuleEnabled(MODULES.tailwind)
       && doAllPackagesExist([PACKAGES.ESLINT_PLUGIN_BETTER_TAILWINDCSS, PACKAGES.HTML_ESLINT_PLUGIN_SVELTE]))
-      ? [{
-        name: buildConfigName(MAIN_SCOPES.OVERRIDES, `${MAIN_SCOPES.SVELTE}/tailwind`),
-        files: [GLOB_SVELTE],
-        rules: {
-          'svelte-html/class-spacing': 'off',
-          'svelte-html/no-duplicate-class': 'off',
-        },
-      } satisfies Config]
+      ? [
+        {
+          name: buildConfigName(MAIN_SCOPES.OVERRIDES, `${MAIN_SCOPES.SVELTE}/tailwind`),
+          files: [GLOB_SVELTE],
+          rules: {
+            'svelte-html/class-spacing': 'off',
+            'svelte-html/no-duplicate-class': 'off',
+          },
+        } satisfies Config,
+      ]
       : []),
   ]
   : []);
@@ -364,10 +433,16 @@ const buildYamlOverrides = (): Config[] => (isModuleEnabled(MODULES.yaml)
 const buildHtmlOverrides = (): Config[] => (isModuleEnabled(MODULES.html)
   ? [
     {
+      name: buildConfigName(MAIN_SCOPES.OVERRIDES, `${MAIN_SCOPES.HTML}/template-bundles`),
+      ignores: [`**/templates/bundles/*/${GLOB_HTML_TWIG}`],
+    },
+    {
       name: buildConfigName(MAIN_SCOPES.OVERRIDES, `${MAIN_SCOPES.HTML}/templates`),
       files: GLOB_TEMPLATE_FILES,
       rules: {
         'html/indent': 'off',
+        'html/require-closing-tags': 'off',
+        'html/require-li-container': 'off',
         'html/require-meta-charset': 'off',
         'html/require-meta-description': 'off',
         'html/require-meta-viewport': 'off',
@@ -375,15 +450,56 @@ const buildHtmlOverrides = (): Config[] => (isModuleEnabled(MODULES.html)
         'html/require-title': 'off',
       },
     },
+    {
+      name: buildConfigName(MAIN_SCOPES.OVERRIDES, `${MAIN_SCOPES.HTML}/mails`),
+      files: GLOB_TEMPLATE_FILES.map((glob) => `${GLOB_MAIL_DIRECTORIES}/${glob}`),
+      rules: {
+        'html/head-order': 'off',
+        'html/no-inline-styles': 'off',
+        'html/no-obsolete-attrs': 'off',
+        'html/no-obsolete-tags': 'off',
+        'html/require-attrs': [
+          'error',
+          ...REQUIRED_ATTRIBUTES.filter((requirement) => requirement.attr !== 'decoding' && requirement.attr !== 'loading'),
+        ],
+        'html/use-baseline': 'off',
+      },
+    },
+    ...(isModuleEnabled(MODULES.style)
+      ? [
+        {
+          name: buildConfigName(MAIN_SCOPES.OVERRIDES, `${MAIN_SCOPES.HTML}/style`),
+          files: GLOB_HTML_FILES,
+          rules: {
+            'style/max-len': [
+              'error',
+              {
+                ...MAX_LEN_OPTIONS,
+                ignorePattern: String.raw`\sclass=["']`,
+              },
+            ],
+          },
+        } satisfies Config,
+      ]
+      : []),
     ...((isModuleEnabled(MODULES.tailwind) && doAllPackagesExist([PACKAGES.ESLINT_PLUGIN_BETTER_TAILWINDCSS]))
-      ? [{
-        name: buildConfigName(MAIN_SCOPES.OVERRIDES, `${MAIN_SCOPES.HTML}/tailwind`),
-        files: GLOB_HTML_FILES,
-        rules: {
-          'html/class-spacing': 'off',
-          'html/no-duplicate-class': 'off',
-        },
-      } satisfies Config]
+      ? [
+        {
+          name: buildConfigName(MAIN_SCOPES.OVERRIDES, `${MAIN_SCOPES.HTML}/tailwind`),
+          files: GLOB_HTML_FILES,
+          rules: {
+            'html/class-spacing': 'off',
+            'html/no-duplicate-class': 'off',
+          },
+        } satisfies Config,
+        {
+          name: buildConfigName(MAIN_SCOPES.OVERRIDES, `${MAIN_SCOPES.TAILWIND}/mails`),
+          files: GLOB_TEMPLATE_FILES.map((glob) => `${GLOB_MAIL_DIRECTORIES}/${glob}`),
+          rules: {
+            'tailwind/no-unknown-classes': 'off',
+          },
+        } satisfies Config,
+      ]
       : []),
   ]
   : []);
@@ -466,7 +582,9 @@ const buildDevelopmentOverrides = (): Config[] => [
 ];
 
 export const overrides = (typescriptOptions?: boolean | Partial<TypescriptOptions>): Config[] => {
-  const resolvedTypescriptOptions = typeof typescriptOptions === 'object' ? typescriptOptions : undefined;
+  const resolvedTypescriptOptions = typeof typescriptOptions === 'object'
+    ? typescriptOptions
+    : undefined;
 
   return [
     ...buildJsOverrides(),

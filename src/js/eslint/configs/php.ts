@@ -13,6 +13,7 @@ import { packageOrganization } from '#shared/utils/package-json.ts';
 
 import type { Linter } from 'eslint';
 import type { Config } from '#eslint/types/config.ts';
+import type { Maybe } from '#shared/types/core.ts';
 
 interface SourcePosition {
   line: number;
@@ -58,7 +59,7 @@ const NO_OP_FLAGS = new Set([
 const createHeredocPattern = (): RegExp => /<<<[\t ]*(?<quote>["']?)HTML\k<quote>\r?\n(?<body>(?:.*\r?\n)*?)(?<indent>[\t ]*)HTML\b/dgv;
 const createMarkedStringPattern = (): RegExp => /(?:\/\/[\t ]*language=html\b|\/\*[\t ]*html[\t ]*\*\/|\/\*\*[\t ]*@lang[\t ]+html[\t ]*\*\/)[^"']*'(?<body>(?:[^'\\]|\\.)*)'/dgiv;
 const createPhpTokenPattern = (): RegExp => /(?:\/\/|#(?!\[))[^\n]*|\/\*.*?\*\/|<<<[\t ]*(?<quote>["']?)(?<label>[A-Z_a-z]\w*)\k<quote>\r?\n.*?\n[\t ]*\k<label>\b|"(?:[^"\\]|\\.)*"|'(?<single>(?:[^'\\]|\\.)*)'/dgsv;
-const createRegexpShapePattern = (): RegExp => /^(?<delimiter>[^\s\w"%'\\`])(?<body>(?:\\.|(?!\k<delimiter>)[^\\])*)\k<delimiter>(?<flags>[ADJSUXimnsux]*)$/sv;
+const createRegexpShapePattern = (): RegExp => /^(?<delimiter>[^\s\w"%'\\`])(?<body>(?![*+?])(?:\\.|(?!\k<delimiter>)[^\\])+)\k<delimiter>(?<flags>[ADJSUXimnsux]*)$/sv;
 const createInlineFlagsPattern = (): RegExp => /^\(\?(?<flags>[ims]+)\)/v;
 const createSingleQuotedTokenPattern = (): RegExp => /\\(?<escaped>['\\])|(?<character>.)/gsv;
 const createPcreTokenPattern = (): RegExp => /\\x\{(?<hex>[\dA-Fa-f]+)\}|\\(?<escaped>.)|(?<character>.)/gsv;
@@ -80,7 +81,9 @@ const createHtmlBlock = (text: string, position: SourcePosition, indent: number)
   extension: 'html',
   mapPosition: (line, column) => ({
     line: position.line + (line - 1),
-    column: column + (line === 1 ? position.column - 1 : indent),
+    column: column + (line === 1
+      ? position.column - 1
+      : indent),
   }),
 });
 
@@ -122,13 +125,25 @@ const decodeSingleQuoted = (raw: string): { value: string; rawOffsets: number[] 
   };
 };
 
-const translateFlags = (pcreFlags: string, inlineFlags: string): string => [...new Set(`${pcreFlags}${inlineFlags}u`)]
+const translateFlags = (pcreFlags: string, inlineFlags: string): string => [
+  ...new Set(`${pcreFlags}${inlineFlags}u`),
+]
   .filter((flag) => flag === 'u' || !NO_OP_FLAGS.has(flag))
   .toSorted((first, second) => first.localeCompare(second))
   .join('');
 
+const translateIdentityEscape = (
+  escaped: string,
+  isInClass: boolean,
+): string => ((/[\p{Letter}\p{Number}]/v.test(escaped)
+  || JAVASCRIPT_SYNTAX_CHARACTERS.has(escaped)
+  || (isInClass && escaped === '-'))
+  ? `\\${escaped}`
+  : escaped);
+
 const translateEscape = (escaped: string, delimiter: string, isInClass: boolean, flags: string): string => {
-  if (escaped === delimiter && (isInClass || delimiter === '/' || !JAVASCRIPT_SYNTAX_CHARACTERS.has(delimiter))) {
+  if (escaped === delimiter
+    && (isInClass || delimiter === '/' || !JAVASCRIPT_SYNTAX_CHARACTERS.has(delimiter))) {
     return delimiter;
   }
 
@@ -136,7 +151,9 @@ const translateEscape = (escaped: string, delimiter: string, isInClass: boolean,
     return '^';
   }
 
-  return (!isInClass && escaped === 'z' && !flags.includes('m')) ? '$' : `\\${escaped}`;
+  return (!isInClass && escaped === 'z' && !flags.includes('m'))
+    ? '$'
+    : translateIdentityEscape(escaped, isInClass);
 };
 
 const translateToken = (
@@ -159,7 +176,7 @@ const translateToken = (
     );
 };
 
-const isInsideClass = (character: string | undefined, wasInClass: boolean): boolean => character === '['
+const isInsideClass = (character: Maybe<string>, wasInClass: boolean): boolean => character === '['
   || (wasInClass && character !== ']');
 
 const translatePattern = (body: string, delimiter: string, pcreFlags: string): TranslatedPattern => {
@@ -203,8 +220,12 @@ const getDirectiveComments = (lines: string[], lineIndex: number): { above: stri
   const after = createSameLineDirectivePattern().exec(lines.at(lineIndex) ?? '')?.groups?.['directive'];
 
   return {
-    above: above === undefined ? '' : `// ${stripBlockCommentEnd(above)}\n`,
-    after: after === undefined ? '' : ` // ${stripBlockCommentEnd(after)}`,
+    above: above === undefined
+      ? ''
+      : `// ${stripBlockCommentEnd(above)}\n`,
+    after: after === undefined
+      ? ''
+      : ` // ${stripBlockCommentEnd(after)}`,
   };
 };
 
@@ -213,7 +234,7 @@ const createRegexpBlock = (
   literalStart: number,
   raw: string,
   rangeDirective: string,
-): PhpBlock | undefined => {
+): Maybe<PhpBlock> => {
   const { value, rawOffsets } = decodeSingleQuoted(raw);
   const { delimiter = '', body, flags = '' } = createRegexpShapePattern().exec(value)?.groups ?? {};
 
@@ -266,7 +287,9 @@ const updateDisabledRules = (disabledRules: Set<string>, token: string): void =>
     disabledRules.clear();
   }
 
-  const updatedRuleNames = ruleNames.length === 0 ? [ALL_RULES] : ruleNames;
+  const updatedRuleNames = ruleNames.length === 0
+    ? [ALL_RULES]
+    : ruleNames;
 
   for (const ruleName of updatedRuleNames) {
     if (directive['kind'] === 'disable') {
@@ -282,7 +305,9 @@ const getRangeDirective = (disabledRules: Set<string>): string => {
     return '';
   }
 
-  return disabledRules.has(ALL_RULES) ? '/* eslint-disable */\n' : `/* eslint-disable ${[...disabledRules].join(', ')} */\n`;
+  return disabledRules.has(ALL_RULES)
+    ? '/* eslint-disable */\n'
+    : `/* eslint-disable ${[...disabledRules].join(', ')} */\n`;
 };
 
 const findPhpRegexpBlocks = (text: string): PhpBlock[] => {
@@ -331,8 +356,12 @@ const createPhpProcessor = (blockKinds: PhpBlockKinds): Linter.Processor => {
     supportsAutofix: false,
     preprocess: (text, filePath): ReturnType<NonNullable<Linter.Processor['preprocess']>> => {
       const blocks = [
-        ...(blockKinds.hasHtmlBlocks ? findPhpHtmlBlocks(text) : []),
-        ...(blockKinds.hasRegexpBlocks ? findPhpRegexpBlocks(text) : []),
+        ...(blockKinds.hasHtmlBlocks
+          ? findPhpHtmlBlocks(text)
+          : []),
+        ...(blockKinds.hasRegexpBlocks
+          ? findPhpRegexpBlocks(text)
+          : []),
       ];
 
       blocksByFilePath.set(filePath, blocks);
@@ -350,7 +379,9 @@ const createPhpProcessor = (blockKinds: PhpBlockKinds): Linter.Processor => {
       return blockMessages.flatMap((messages, index) => {
         const block = blocks.at(index);
 
-        return block === undefined ? [] : messages.map((message) => mapMessage(block, message));
+        return block === undefined
+          ? []
+          : messages.map((message) => mapMessage(block, message));
       });
     },
   };
@@ -373,39 +404,46 @@ export const php = (): Config[] => {
       }),
     },
     ...(hasHtmlBlocks
-      ? [{
-        name: buildConfigName(MAIN_SCOPES.PHP, `${SUB_SCOPES.RULES}-html`),
-        files: [
-          GLOB_PHP_HTML_BLOCKS,
-        ],
-        rules: {
-          'html/indent': ['error', PHP_INDENT],
-        },
-      } satisfies Config]
+      ? [
+        {
+          name: buildConfigName(MAIN_SCOPES.PHP, `${SUB_SCOPES.RULES}-html`),
+          files: [
+            GLOB_PHP_HTML_BLOCKS,
+          ],
+          rules: {
+            'html/indent': ['error', PHP_INDENT],
+          },
+        } satisfies Config,
+      ]
       : []),
     ...(hasRegexpBlocks
-      ? [{
-        name: buildConfigName(MAIN_SCOPES.PHP, `${SUB_SCOPES.RULES}-regexp`),
-        files: [
-          GLOB_PHP_REGEXP_BLOCKS,
-        ],
-        linterOptions: {
-          reportUnusedDisableDirectives: 'off',
-        },
-        rules: {
-          'prefer-regex-literals': 'off',
-          'regexp/control-character-escape': 'off',
-          'regexp/grapheme-string-literal': 'off',
-          'regexp/prefer-set-operation': 'off',
-          'regexp/require-unicode-sets-regexp': 'off',
-          'regexp/simplify-set-operations': 'off',
-          'regexp/unicode-escape': 'off',
-          'regexp/unicode-property': ['error', {
-            key: 'short',
-            property: 'short',
-          }],
-        },
-      } satisfies Config]
+      ? [
+        {
+          name: buildConfigName(MAIN_SCOPES.PHP, `${SUB_SCOPES.RULES}-regexp`),
+          files: [
+            GLOB_PHP_REGEXP_BLOCKS,
+          ],
+          linterOptions: {
+            reportUnusedDisableDirectives: 'off',
+          },
+          rules: {
+            'prefer-regex-literals': 'off',
+            'regexp/control-character-escape': 'off',
+            'regexp/grapheme-string-literal': 'off',
+            'regexp/prefer-set-operation': 'off',
+            'regexp/require-unicode-sets-regexp': 'off',
+            'regexp/simplify-set-operations': 'off',
+            'regexp/unicode-escape': 'off',
+            'regexp/unicode-property': [
+              'error',
+              {
+                key: 'short',
+                property: 'short',
+              },
+            ],
+          },
+        } satisfies Config,
+      ]
       : []),
   ];
 };

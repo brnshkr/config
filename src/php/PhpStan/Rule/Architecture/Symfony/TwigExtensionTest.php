@@ -8,13 +8,17 @@ use Brnshkr\Config\PhpStan\Rule\Trait\ArchitectureRuleTrait;
 use PHPat\Selector\Selector;
 use PHPat\Test\Attributes\TestRule;
 use PHPat\Test\Builder\BuildStep;
-use Twig\Extension\AbstractExtension;
+use Twig\Attribute\AsTwigFilter;
+use Twig\Attribute\AsTwigFunction;
+use Twig\Attribute\AsTwigTest;
+use Twig\Extension\ExtensionInterface;
 
 /**
- * Enforce Twig extension placement and base class.
+ * Enforce Twig extension placement and contract.
  *
- * Classes named `*Extension` extending `Twig\Extension\AbstractExtension` must live under
- * `<root>\Twig`, and every `*Extension` in that folder must extend AbstractExtension.
+ * Classes named `*Extension` implementing `Twig\Extension\ExtensionInterface`, and classes carrying
+ * `#[AsTwigFilter]`, `#[AsTwigFunction]` or `#[AsTwigTest]` on a method, must live in a `Twig` namespace at any depth
+ * below `<root>`. A `*Extension` there implements `Twig\Extension\ExtensionInterface` or carries those attributes.
  *
  * @api
  *
@@ -24,7 +28,7 @@ use Twig\Extension\AbstractExtension;
  * ```php
  * use Brnshkr\Config\PhpStan;
  *
- * PhpStan::configurePhpAtTest(TwigExtensionTest::class, ['root' => 'Acme']);
+ * PhpStan::configurePhpAtTest(TwigExtensionTest::class, ['roots' => ['Acme']]);
  * ```
  */
 final readonly class TwigExtensionTest
@@ -48,21 +52,29 @@ final readonly class TwigExtensionTest
     #[TestRule]
     public function getRules(): iterable
     {
+        $attributeExtensionSelector = self::selectByAttribute(AsTwigFilter::class, AsTwigFunction::class, AsTwigTest::class);
+
         foreach ($this->roots as $root) {
-            yield self::buildPlacementRule(
+            yield self::buildRolePlacementRule(
                 $root,
-                [self::selectByClassnameSuffix('Extension'), Selector::extends(AbstractExtension::class)],
+                [
+                    Selector::AnyOf(
+                        Selector::AllOf(self::selectByClassnameSuffix('Extension'), Selector::implements(ExtensionInterface::class)),
+                        $attributeExtensionSelector,
+                    ),
+                ],
                 'Twig',
                 'Twig extensions',
             );
 
-            yield self::buildMustExtendRule(
+            yield self::buildMustImplementRule(
                 Selector::AllOf(
-                    Selector::inNamespace($root . '\Twig'),
+                    self::selectInRoleNamespace($root, 'Twig'),
                     self::selectByClassnameSuffix('Extension'),
+                    Selector::Not($attributeExtensionSelector),
                 ),
-                AbstractExtension::class,
-                'Twig extensions must extend Twig\Extension\AbstractExtension.',
+                ExtensionInterface::class,
+                'Twig extensions must implement Twig\Extension\ExtensionInterface or carry #[AsTwigFilter], #[AsTwigFunction] or #[AsTwigTest].',
             );
         }
     }

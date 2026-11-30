@@ -29,7 +29,7 @@
 #   Examples of what the above-mentioned looks like:
 #     make a               -> runs target a
 #     make a b             -> runs targets a and b
-#     make a a1 a2 b b1 b2 -> runs target a with arguments a1 and a2 and target b with arguments b1 and b2 (assuming a1, a2, b1 and b2 are not targets by themselves)
+#     make a a1 a2 b b1 b2 -> runs target a with arguments a1 and a2 and target b with arguments b1 and b2 (assuming a1, a2, b1, and b2 are not targets by themselves)
 #     make ab1 ab2 a a1 b  -> runs target a with arguments ab1, ab2 and a1 and target b with arguments ab1 and ab2 (assuming ab1, ab2 and a1 are not targets by themselves)
 #     make no arg exists   -> throws error defined in .DEFAULT target
 #
@@ -38,12 +38,15 @@
 #   - make DEBUG=1 phpstan
 #   - DEBUG=1 make phpstan
 #
-# A flag is off when it is empty or one of '0', 'false', 'off' and 'no', and on for any other value.
+# A flag is off when it is empty or one of '0', 'false', 'off', or 'no', and on for any other value.
 #
 # Output is colored on a terminal or in CI. NO_COLOR (https://no-color.org) turns it off,
 # FORCE_COLOR (https://force-color.org) turns it on:
 #   - make NO_COLOR=1 help
 #   - FORCE_COLOR=1 make help | less -R
+#
+# Telemetry is off. DO_NOT_TRACK (https://donottrack.sh) reaches every tool unless set to a false value:
+#   - make DO_NOT_TRACK=0 audit
 #
 # The `make help` command automatically generates documentation based on specially formatted comments:
 #   Scope headers (control grouping and nesting in the help output):
@@ -112,11 +115,12 @@
 #     make help resolve
 #     make help r
 #
-#   Printing what the Makefiles export, then what each environment file set:
+#   Printing what the Makefiles export, then each environment file in load order and what it set:
 #     make help env
 #     make help e
 #     make help -- --env
 #     make help env vvv  —  private exports as well
+#     make help env acme —  only names starting with `acme`, any case
 #
 #   Header overrides (LOGO, PACKAGE, VERSION, EDITOR):
 #     <VAR> = <unset>  —  fall back to the default (built-in logo, auto-detected editor)
@@ -134,6 +138,18 @@
 _BRNSHKR_CONFIG_MAKEFILE := $(lastword $(MAKEFILE_LIST))
 _BRNSHKR_CONFIG_DIR      := $(patsubst %/,%,$(dir $(_BRNSHKR_CONFIG_MAKEFILE)))
 
+_DOLLAR_VARIABLES := $(strip $(foreach VARIABLE,$(.VARIABLES),$(if $(and \
+	$(filter command line,$(origin $(VARIABLE))), \
+	$(filter-out -%,$(VARIABLE)), \
+	$(findstring $$,$(subst $$$$,,$(value $(VARIABLE))))),$(VARIABLE))))
+
+_BACKTICK_VARIABLES := $(strip $(foreach VARIABLE,$(.VARIABLES),$(if $(and \
+	$(filter command line,$(origin $(VARIABLE))), \
+	$(filter-out -% ARGS,$(VARIABLE)), \
+	$(findstring `,$(value $(VARIABLE)))),$(VARIABLE))))
+
+$(foreach VARIABLE,$(_DOLLAR_VARIABLES) $(_BACKTICK_VARIABLES),$(eval override $(VARIABLE) :=))
+
 _ARG_WORDS = $(_HELP_WORD) $(patsubst -%,%,$(patsubst --%,%,$(_ARGS)))
 
 _HELP_VERBOSITY_ARGS       = $(strip $(foreach ARG_WORD,$(_ARG_WORDS),$(if $(subst v,,$(ARG_WORD)),,$(ARG_WORD))))
@@ -148,36 +164,17 @@ _HAS_ENV_ARGUMENT          = $(if $(filter env e,$(_ARG_WORDS)),1)
 
 _DEFAULT_GOAL := $(.DEFAULT_GOAL)
 
-#--- config
-
-CONFIG              ?= #v #~~ `local`/`dist` to pin the config, else the first found
-ARCHIVE_EXTRA_PATHS ?= #v #~~ extra paths an archive ships, a trailing `/` for a directory
-
-FRESH_KEEP ?= /$(_LOCAL_DIR)/ \
-	*.local \
-	*.local.* \
-	/.idea/ \
-	/.vscode/ \
-	/.fleet/ \
-	/.zed/ \
-	/.history/ \
-	/.claude/ \
-	/.agents/ \
-	/.cursor/ \
-	/.aider* \
-	/.continue/ \
-	/.windsurf/#v #~~ patterns `fresh` keeps, unless `--all` is passed
-
-GIT_HOOKS ?= $(if $(_HAS_COMMITLINT),commit-msg=$(call _target,commitlint))#v #~~ git hooks this project installs, as `<hook>=<target>` pairs
+#---v config
 
 #---- directories
 
-CONFIG_DIR                ?= ./conf#v #~~ directory holding the project's own tool configs
-LOCAL_DIR                 ?= ./.local#v #~~ directory holding a developer's private files
-CACHE_DIR                 ?= ./.cache#v #~~ directory the tools keep their caches in
+CONFIG_DIR                ?= ./conf#~~ directory holding the project's own tool configs
+LOCAL_DIR                 ?= ./.local#~~ directory holding a developer's private files
+CACHE_DIR                 ?= ./.cache#~~ directory the tools keep their caches in
 _CONFIG_DIR                = $(patsubst ./%,%,$(CONFIG_DIR))
 _LOCAL_DIR                 = $(patsubst ./%,%,$(LOCAL_DIR))
 _CACHE_DIR                 = $(patsubst ./%,%,$(CACHE_DIR))
+_BRNSHKR_CACHE_DIR         = $(_CACHE_DIR)/brnshkr.cache
 export BRNSHKR_CONFIG_DIR  = $(_CONFIG_DIR)
 export BRNSHKR_LOCAL_DIR   = $(_LOCAL_DIR)
 export BRNSHKR_CACHE_DIR   = $(_CACHE_DIR)
@@ -203,37 +200,67 @@ $(foreach INCLUDE_DIRECTORY,$(_INCLUDE_DIRECTORIES), \
 
 _CONSUMER_MAKEFILES := $(filter-out $(_BRNSHKR_CONFIG_MAKEFILE),$(MAKEFILE_LIST))
 
-#---- targets
+_COMMA      := ,
+_HASH       := \#
+_OPEN_BRACE := {
+_QUOTE      := '
+_SPACE      := $(subst ,, )
 
-TARGET_PREFIX  ?= #v #~~ prefixes every target, so `brnshkr` gives `brnshkr-lint`
-_TARGET_PREFIX  = $(if $(TARGET_PREFIX),$(TARGET_PREFIX)$(if $(filter %- %.,$(TARGET_PREFIX)),,-))
+define _NEWLINE
 
-COLLISION_PREFIX  ?= brnshkr#v #~~ namespace for a shared target whose name this project uses
-_COLLISION_PREFIX  = $(if $(COLLISION_PREFIX),$(COLLISION_PREFIX)$(if $(filter %- %.,$(COLLISION_PREFIX)),,-))
 
-TARGET_ALIASES ?= h=help \
-	$(if $(call _get_goal,check),c=check) \
-	$(if $(call _get_goal,test),t=test) \
-	$(if $(call _get_goal,fix),f=fix) \
-	$(if $(call _get_goal,group),g=group)#vv #~~ short names for targets, as `<alias>=<target>` pairs
+endef
 
-PHONY ?= 1#v #~~ targets marked `.PHONY`, `shared` ones only, or `0` none
+_FALSE := 0 false off no
+_TRUE  := 1 true on yes
+
+#**
+#* Whether a command is on `PATH`, or exists at the path it is given, looked up without starting a shell.
+#*
+#* parameters:
+#*   command: string
+#*
+#* returns: string
+#*
+define _is_on_path
+$(firstword $(wildcard $(if $(findstring /,$1),$1,$(addsuffix /$1,$(subst :, ,$(PATH))))))
+endef
+
+_IS_DETECTED_BY_PARENT := $(filter $(CURDIR),$(_BRNSHKR_DETECTED_IN))
 
 #---- package
 
-define _MANIFEST_NAME_AWK
-/^[ \t]*[{]?[ \t]*"name"[ \t]*:/ {
+define _MANIFEST_AWK
+FILENAME == _MANIFEST && /^[ \t]*[{]?[ \t]*"name"[ \t]*:/ {
 	match($$0, /^[ \t]*/)
-	if (found_name == "" || RLENGTH < indent) { \
-		indent = RLENGTH; split($$0, parts, "\""); \
-		found_name = parts[4] \
-	}
+	if (found_name == "" || RLENGTH < indent) { indent = RLENGTH; split($$0, parts, "\""); found_name = parts[4] }
 }
-END { print found_name }
+FILENAME ~ /package[.]json$$/ && /"scripts"[ \t]*:/ { is_in_scripts = 1 }
+is_in_scripts && /"build"[ \t]*:/ { has_build_script = 1 }
+is_in_scripts && /^[ \t]*}|}[ \t]*,?[ \t]*$$/ { is_in_scripts = 0 }
+FILENAME ~ /package[.]json$$/ && match($$0, /"packageManager"[[:space:]]*:[[:space:]]*"[^"@]*/) {
+	package_manager = substr($$0, RSTART, RLENGTH); sub(/^[^:]*:[[:space:]]*"/, "", package_manager)
+}
+FILENAME ~ /composer[.]json$$/ && match($$0, /"vendor-dir"[[:space:]]*:[[:space:]]*"[^"]*"/) {
+	vendor_directory = substr($$0, RSTART, RLENGTH); sub(/^[^:]*:[[:space:]]*"/, "", vendor_directory); sub(/"$$/, "", vendor_directory)
+}
+FILENAME ~ /composer[.]json$$/ && match($$0, /"bin-dir"[[:space:]]*:[[:space:]]*"[^"]*"/) {
+	bin_directory = substr($$0, RSTART, RLENGTH); sub(/^[^:]*:[[:space:]]*"/, "", bin_directory); sub(/"$$/, "", bin_directory)
+}
+END {
+	if (vendor_directory == "") vendor_directory = "vendor"
+	if (bin_directory == "") bin_directory = vendor_directory "/bin"
+	sub(/\{\$$vendor-dir\}/, vendor_directory, bin_directory)
+	print vendor_directory, bin_directory, has_build_script + 0, (package_manager == "" ? "-" : package_manager), found_name
+}
 endef
 
-_MANIFEST      = $(eval _MANIFEST := $$(firstword $$(wildcard $$(CURDIR)/package.json $$(CURDIR)/composer.json)))$(_MANIFEST)
-_MANIFEST_NAME = $(eval _MANIFEST_NAME := $$(if $$(_MANIFEST),$$(shell $$(AWK) '$$(_MANIFEST_NAME_AWK)' $$(_MANIFEST))))$(_MANIFEST_NAME)
+_MANIFEST = $(eval _MANIFEST := $$(firstword $$(wildcard $$(CURDIR)/package.json $$(CURDIR)/composer.json)))$(_MANIFEST)
+
+_MANIFEST_FACTS = $(eval _MANIFEST_FACTS := $$(if $$(_MANIFEST),$$(shell $$(or $$(AWK),awk) -v _MANIFEST='$$(_MANIFEST)' $$(call _quote_program,$$(_MANIFEST_AWK)) \
+	$$(_MANIFEST) $$(filter-out $$(_MANIFEST),$$(wildcard $$(CURDIR)/composer.json))),vendor vendor/bin))$(_MANIFEST_FACTS)
+
+_MANIFEST_NAME = $(word 5,$(_MANIFEST_FACTS))
 
 _CONTROL_CHARACTERS := $(shell printf '\001 \002 \003 \004 \005 \006 \007 \010 \016 \017 \020 \021 \022 \023 \024 \025 \026 \027 \030 \031 \032 \033 \034 \035 \036 \037 \177')
 
@@ -250,10 +277,474 @@ define _mask_control_characters
 $(if $2,$(call _mask_control_characters,$(subst $(firstword $2),?,$1),$(wordlist 2,$(words $2),$2)),$(subst $(_NEWLINE),?,$1))
 endef
 
-VENDOR  ?= $(if $(findstring /,$(_MANIFEST_NAME)),$(firstword $(subst /, ,$(_MANIFEST_NAME))))#v #~~ vendor name, taken from the manifest when unset
-PACKAGE ?= $(or $(lastword $(subst /, ,$(_MANIFEST_NAME))),$(call _mask_control_characters,$(notdir $(CURDIR)),$(_CONTROL_CHARACTERS)))#v #~~ package name, from the manifest or directory when unset
+#**
+#* Quotes an embedded program for `$(shell)`, keeping the newlines make drops under another `SHELL` or `.SHELLFLAGS`.
+#*
+#* parameters:
+#*   program: string
+#*
+#* returns: string
+#*
+define _quote_program
+"$$(printf '%b' '$(subst $(_NEWLINE),\n,$(subst $(_OPEN_BRACE),\0173,$(subst \,\\,$1)))')"
+endef
+
+_DIGITS                   := 0 1 2 3 4 5 6 7 8 9
+_VARIABLE_NAME_CHARACTERS := _ a b c d e f g h i j k l m n o p q r s t u v w x y z A B C D E F G H I J K L M N O P Q R S T U V W X Y Z $(_DIGITS)
+
+#**
+#* A text with each of the given characters removed.
+#*
+#* parameters:
+#*   text: string
+#*   characters: list<string>
+#*
+#* returns: string
+#*
+define _remove_characters
+$(if $2,$(call _remove_characters,$(subst $(firstword $2),,$1),$(wordlist 2,$(words $2),$2)),$1)
+endef
+
+#**
+#* The names a shell variable can take: letters, digits, and `_`, without a leading digit.
+#*
+#* parameters:
+#*   names: list<string>
+#*
+#* returns: list<string>
+#*
+define _get_variable_names
+$(foreach KEY,$1,$(if $(call _remove_characters,$(KEY),$(_VARIABLE_NAME_CHARACTERS))$(filter $(addsuffix %,$(_DIGITS)),$(KEY)),,$(KEY)))
+endef
+
+VENDOR  ?= $(if $(findstring /,$(_MANIFEST_NAME)),$(firstword $(subst /, ,$(_MANIFEST_NAME))))#~~ vendor name, taken from the manifest when unset
+PACKAGE ?= $(or $(lastword $(subst /, ,$(_MANIFEST_NAME))),$(call _mask_control_characters,$(notdir $(CURDIR)),$(_CONTROL_CHARACTERS)))#~~ package name, from the manifest or directory when unset
 VERSION ?= 0.0.0-dev#vv #~~ package version
 _LABEL   = $(VENDOR)$(if $(and $(VENDOR),$(PACKAGE)),/)$(PACKAGE)
+
+#---- dotenv
+
+DOTENV             ?= 1#~~ base path of the environment files, `1` for `.env`, `0` none
+DOTENV_ENV_KEY     ?= APP_ENV#~~ variable holding the current environment
+DOTENV_DEFAULT_ENV ?= dev#~~ environment assumed when the variable is unset
+DOTENV_TEST_ENVS   ?= test#~~ environments that skip the `.env.local` file
+_DOTENV_BASE       := $(if $(filter-out $(_FALSE),$(DOTENV)),$(CURDIR)/$(or $(filter-out $(_TRUE),$(DOTENV)),.env))
+DOTENV_STAGES      := $(if $(_DOTENV_BASE),$(filter-out local local.php dist %.local %.example,$(patsubst $(_DOTENV_BASE).%,%,$(wildcard $(_DOTENV_BASE).*))))#~~ stages the `.env.<stage>` files name
+_CURRENT_ENV        = $(or $($(DOTENV_ENV_KEY)),$(DOTENV_DEFAULT_ENV))
+_DOTENV_SEPARATOR  := @@brnshkr-dotenv-newline@@
+_CONFIG_STAGES      = $(sort $(DOTENV_STAGES) $(DOTENV_DEFAULT_ENV))
+
+_DOTENV_REFUSED_STAGES := $(if $(and $(_DOTENV_BASE),$(wildcard $(_DOTENV_BASE).*)),$(shell for file in '$(patsubst $(CURDIR)/%,%,$(_DOTENV_BASE))'.*; do \
+	case "$${file$(_HASH)$(_HASH)*/}" in (*[!A-Za-z0-9._-]*) [ ! -e "$$file" ] || printf '%s ' "$$file" | $(or $(TR),tr) '[:cntrl:]' '?';; esac; \
+done))
+
+ifneq ($(_DOTENV_REFUSED_STAGES),)
+$(error [$(_LABEL)] `$(firstword $(_DOTENV_REFUSED_STAGES))` is no stage name. A stage takes only letters, digits, `.`, `_`, and `-`)
+endif
+
+_DOTENV_RESET = $(if $(_DOTENV_FILE_KEYS),$(ENV_BIN) $(foreach KEY,$(sort $(_DOTENV_FILE_KEYS)),-u $(KEY)) )
+
+define _DOTENV_AWK
+function fail(message) { if (_ENVIRONMENT) { print "[" _PREFIX "] " message > "/dev/stderr"; exit 1 } sub(/\.$$/, "", message); gsub(/\$$/, "$$$$", message); printf "$$(error [%s] %s)\n", _PREFIX, message; exit 1 }
+function fail_format(message) { fail(message " in \"" display_path "\" at line " line_number ".") }
+function quote_for_shell(text) { return SQ replace_all(text, SQ, SQ "\\" SQ SQ) SQ }
+function replace_all(text, search, replacement,    out, position) {
+	out = ""
+	while ((position = index(text, search))) { out = out substr(text, 1, position - 1) replacement; text = substr(text, position + length(search)) }
+	return out text
+}
+function count_newlines(text) { return gsub(/\n/, "", text) }
+function character_at(position) { return position >= 1 ? substr(data, position, 1) : "" }
+function skip_empty_lines(    start) {
+	do {
+		start = cursor
+		while (cursor < end && index(" \t\n\r\f\013", character_at(cursor))) { if (character_at(cursor) == "\n") line_number += 1; cursor += 1 }
+		if (character_at(cursor) == "#") while (cursor < end && character_at(cursor) != "\n") cursor += 1
+	} while (cursor != start)
+}
+function lex_name(    rest, export_length, name_start, name, character) {
+	rest = substr(data, cursor)
+	export_length = match(rest, /^export[ \t]+/) ? RLENGTH : 0
+	if (export_length && match(substr(rest, export_length + 1), /^_*[A-Za-z][A-Za-z0-9_]*/)) name_start = export_length + 1
+	else if (match(rest, /^_*[A-Za-z][A-Za-z0-9_]*/)) { name_start = 1; export_length = 0 }
+	else fail_format("Invalid character in variable name")
+	name = substr(rest, name_start, RLENGTH)
+	cursor += name_start - 1 + RLENGTH
+	character = character_at(cursor)
+	if (cursor == end || character == "\n" || character == "#") fail_format(export_length ? "Unable to unset an environment variable" : "Missing = in the environment variable declaration")
+	if (character == " " || character == "\t") fail_format("Whitespace characters are not supported after the variable name")
+	if (character != "=") fail_format("Missing = in the environment variable declaration")
+	cursor += 1
+	return name
+}
+function lex_nested_expression(    expression, character) {
+	cursor += 1
+	while (cursor < end && (character = character_at(cursor)) != "\n" && character != ")") {
+		expression = expression character
+		if (character == "(") expression = expression lex_nested_expression() ")"
+		cursor += 1
+	}
+	if (cursor >= end || character_at(cursor) == "\n") fail_format("Missing closing parenthesis.")
+	return expression
+}
+function protect_escaped_dollars(text,    out, position, backslash_count) {
+	while ((position = index(text, "$$"))) {
+		backslash_count = 0
+		while (backslash_count < position - 1 && substr(text, position - backslash_count - 1, 1) == "\\") backslash_count += 1
+		out = out (backslash_count % 2 ? substr(text, 1, position - 2) MARK : substr(text, 1, position))
+		text = substr(text, position + 1)
+	}
+	return out text
+}
+function lex_value(    rest, value, segment, length_to_quote, previous_character, character, protected_segment) {
+	rest = substr(data, cursor)
+	match(rest, /^[ \t]*(#[^\n]*)?/)
+	if (substr(rest, RLENGTH + 1, 1) == "\n" || RLENGTH == length(rest)) { cursor += RLENGTH; skip_empty_lines(); return "" }
+	if (character_at(cursor) == " " || character_at(cursor) == "\t") fail_format("Whitespace are not supported before the value")
+	do {
+		character = character_at(cursor)
+		if (character == SQ) {
+			if (!(length_to_quote = index(substr(data, cursor + 1), SQ))) { cursor = end; fail_format("Missing quote to end the value") }
+			value = value replace_all(replace_all(substr(data, cursor + 1, length_to_quote - 1), "\\", "\\\\"), "$$", MARK)
+			cursor += length_to_quote + 1
+		} else if (character == "\"") {
+			if (++cursor == end) fail_format("Missing quote to end the value")
+			segment = ""
+			while (character_at(cursor) != "\"" || (character_at(cursor - 1) == "\\" && character_at(cursor - 2) != "\\")) {
+				segment = segment character_at(cursor)
+				if (++cursor == end) fail_format("Missing quote to end the value")
+			}
+			cursor += 1
+			value = value protect_escaped_dollars(replace_all(replace_all(replace_all(segment, "\\\"", "\""), "\\r", "\r"), "\\n", "\n"))
+		} else {
+			segment = ""
+			previous_character = character_at(cursor - 1)
+			while (cursor < end && (character = character_at(cursor)) != "\n" && character != "\"" && character != SQ && !((previous_character == " " || previous_character == "\t") && character == "#")) {
+				if (character == "\\" && (character_at(cursor + 1) == "\"" || character_at(cursor + 1) == SQ)) character = character_at(++cursor)
+				segment = segment character
+				previous_character = character
+				if (character == "$$" && character_at(cursor + 1) == "(") { cursor += 1; segment = segment "(" lex_nested_expression() ")" }
+				cursor += 1
+			}
+			sub(/[ \t\n\r\013]+$$/, "", segment)
+			protected_segment = protect_escaped_dollars(segment)
+			if (protected_segment == segment && segment ~ /[ \t\n\r\f\013]/ && !index(segment, "$$")) fail_format("A value containing spaces must be surrounded by quotes")
+			value = value protected_segment
+			if (cursor < end && character_at(cursor) == "#") break
+		}
+	} while (cursor < end && character_at(cursor) != "\n")
+	skip_empty_lines()
+	return value
+}
+function is_self_referencing(name, value,    position) {
+	while ((position = index(value, "$$"))) {
+		value = substr(value, position + 1)
+		if (substr(value, 1, 1) == "{") value = substr(value, 2)
+		if (substr(value, 1, length(name)) == name && substr(value, length(name) + 1, 1) !~ /[A-Za-z0-9_]/) return 1
+	}
+	return 0
+}
+function populate(name, value, is_overriding) {
+	if (!is_overriding && !(name in is_loaded) && (name in value_by_name)) return
+	value_by_name[name] = value
+	is_loaded[name] = 1
+}
+function does_path_exist(path,    line, does_exist) { does_exist = (getline line < path) >= 0; close(path); return does_exist }
+function report_file(path, status, detail) {
+	if (_REPORT) { record_file[++record_count] = path; record_key[record_count] = ""; record_value[record_count] = status; record_line[record_count] = detail }
+}
+function load(path,    line, status) {
+	if ((status = (getline line < path)) < 0) { report_file(path, "missing", ""); return 0 }
+	data = status ? line : ""
+	while ((getline line < path) > 0) data = data "\n" line
+	close(path)
+	report_file(path, "present", "")
+	return parse(path, 1)
+}
+function load_dump(path,    command, status, line) {
+	command = "php -d display_errors=stderr -r " quote_for_shell(DUMP_PROGRAM) " " quote_for_shell(path) " " quote_for_shell(_ENV_KEY) ((_ENV_KEY in value_by_name) ? " " quote_for_shell(value_by_name[_ENV_KEY]) : "")
+	status = (command | getline line) > 0 ? line : ""
+	data = ""
+	while ((command | getline line) > 0) data = data line "\n"
+	close(command)
+	report_file(path, status == "#use" ? "dump" : (status == "#other" ? "dump-for-other-environment" : "dump-without-array"), _ENV_KEY)
+	return status == "#use" && parse(path, 0)
+}
+function parse(path, has_line_numbers,    name, value, file_name_count, file_names, value_in_file, record_line_number, name_index) {
+	display_path = index(path, _CURDIR "/") == 1 ? substr(path, length(_CURDIR) + 2) : path
+	line_number = 1
+	if (substr(data, 1, 3) == "\357\273\277") fail_format("Loading files starting with a byte-order-mark (BOM) is not supported.")
+	data = replace_all(replace_all(data, "\r\n", "\n"), "\r", "\n")
+	cursor = 1
+	end = length(data) + 1
+	skip_empty_lines()
+	while (cursor < end) {
+		record_line_number = 1 + count_newlines(substr(data, 1, cursor - 1))
+		name = lex_name()
+		value = cursor < end ? lex_value() : ""
+		if (!(name in value_in_file)) file_names[++file_name_count] = name
+		value_in_file[name] = value
+		if (_REPORT) { record_file[++record_count] = path; record_key[record_count] = name; record_value[record_count] = value; record_line[record_count] = has_line_numbers ? record_line_number : ""; last_record_of_key[name] = record_count }
+	}
+	for (name_index = 1; name_index <= file_name_count; name_index += 1) {
+		name = file_names[name_index]
+		value = value_in_file[name]
+		if (!(name in order_index)) order[order_index[name] = ++order_count] = name
+		if (!(name in overridden_value)) {
+			if (name in value_by_name) overridden_value[name] = value_by_name[name]
+			else if (is_self_referencing(name, value) && (name in ENVIRON)) overridden_value[name] = ENVIRON[name]
+		}
+		if (((name in is_loaded) || !(name in value_by_name)) && !(name in raw_index)) raw_names[raw_index[name] = ++raw_count] = name
+	}
+	for (name_index = 1; name_index <= file_name_count; name_index += 1) populate(file_names[name_index], value_in_file[file_names[name_index]], 0)
+	return 1
+}
+function run_command(command,    exports, name, shell_command, output, line, line_count) {
+	for (name in is_loaded) exports = exports "export " name "=" quote_for_shell(replace_all(value_by_name[name], MARK, "$$")) "; "
+	shell_command = "sh -c " quote_for_shell(exports "{ echo " command "; } 2>/dev/null; printf " SQ "\\001" SQ) " 2>&1"
+	output = ""
+	while ((shell_command | getline line) > 0) output = output (line_count++ ? "\n" : "") line
+	close(shell_command)
+	if (substr(output, length(output)) != MARK) fail_format("Issue expanding a command (" output ")")
+	output = substr(output, 1, length(output) - 1)
+	sub(/[\n\r]+$$/, "", output)
+	return output
+}
+function resolve_commands(value,    out, position, depth, scan, command) {
+	while ((position = index(value, "$$("))) {
+		depth = 0
+		for (scan = position + 1; scan <= length(value); scan += 1) {
+			if (substr(value, scan, 1) == "(") depth += 1
+			else if (substr(value, scan, 1) == ")" && !--depth) break
+		}
+		if (scan > length(value) || scan == position + 2) { out = out substr(value, 1, position + 1); value = substr(value, position + 2); continue }
+		command = substr(value, position, scan - position + 1)
+		out = out (position > 1 && substr(value, position - 1, 1) == "\\" ? substr(value, 1, position - 2) command : substr(value, 1, position - 1) run_command(command))
+		value = substr(value, scan + 1)
+	}
+	return out value
+}
+function resolve_variables(value,    out, position, backslash_count, rest, has_brace, name, default_value, has_closing_brace, matched_length, matched_text, prefix, resolved_value, is_external) {
+	while ((position = index(value, "$$"))) {
+		backslash_count = 0
+		while (backslash_count < position - 1 && substr(value, position - backslash_count - 1, 1) == "\\") backslash_count += 1
+		rest = substr(value, position + 1)
+		if (substr(rest, 1, 1) == "(") { out = out substr(value, 1, position); value = rest; continue }
+		has_brace = substr(rest, 1, 1) == "{"
+		name = match(substr(rest, has_brace + 1), /^_*[A-Za-z][A-Za-z0-9_]*/) ? substr(rest, has_brace + 1, RLENGTH) : ""
+		default_value = match(substr(rest, has_brace + length(name) + 1), /^:[-=][^}]*/) ? substr(rest, has_brace + length(name) + 1, RLENGTH) : ""
+		matched_length = has_brace + length(name) + length(default_value)
+		has_closing_brace = substr(rest, matched_length + 1, 1) == "}"
+		matched_length += has_closing_brace
+		prefix = substr(value, 1, position - 1 - backslash_count)
+		matched_text = substr(value, position - backslash_count, backslash_count + 1 + matched_length)
+		value = substr(rest, matched_length + 1)
+		if (backslash_count % 2) { out = out prefix substr(matched_text, 2); continue }
+		if (name == "") { out = out prefix matched_text; continue }
+		if (has_brace && !has_closing_brace) fail_format("Unclosed braces on variable expansion")
+		is_external = 0
+		if ((name in is_loaded) && (name in assigned_value)) resolved_value = assigned_value[name]
+		else if (name in value_by_name) { resolved_value = value_by_name[name]; is_external = 1 }
+		else if (name in assigned_value) resolved_value = assigned_value[name]
+		else { resolved_value = (name in ENVIRON) && !(name in hidden_names) ? ENVIRON[name] : ""; is_external = 1 }
+		if (resolved_value != "" && !(name in is_loaded)) resolved_value = replace_all(is_external ? replace_all(resolved_value, "\\", "\\\\") : resolved_value, "$$", MARK)
+		if (resolved_value == "" && default_value != "") {
+			if (match(default_value, "[" SQ "\"{$$]")) fail_format("Unsupported character \"" substr(default_value, RSTART, 1) "\" found in the default value of variable \"$$" name "\".")
+			resolved_value = substr(default_value, 3)
+			if (substr(default_value, 2, 1) == "=") assigned_value[name] = resolved_value
+		}
+		out = out prefix substr(matched_text, 1, backslash_count) resolved_value (!has_brace && has_closing_brace ? "}" : "")
+	}
+	return out value
+}
+function unescape(value) { return replace_all(replace_all(value, MARK, "$$"), "\\\\", "\\") }
+function hide_own_value(name) {
+	if (name in value_by_name) { hidden_value = value_by_name[name]; is_value_hidden = 1 } else is_value_hidden = 0
+	if (name in overridden_value) value_by_name[name] = replace_all(replace_all(overridden_value[name], "\\\\", "\\\\\\\\"), "$$", MARK)
+	else { delete value_by_name[name]; hidden_names[name] = 1 }
+}
+function reveal_value(name) { delete hidden_names[name]; if (is_value_hidden) value_by_name[name] = hidden_value; else delete value_by_name[name] }
+function hide_value(name) { if (name in value_by_name) { hidden_value = value_by_name[name]; is_value_hidden = 1 } else is_value_hidden = 0; delete value_by_name[name]; hidden_names[name] = 1 }
+function resolve_environment_key(value,    resolved_value) {
+	if (!index(value, "$$") && !index(value, MARK) && !index(value, "\\")) return value
+	split("", assigned_value)
+	display_path = ""
+	line_number = 0
+	hide_value(_ENV_KEY)
+	resolved_value = unescape(resolve_variables(resolve_commands(value)))
+	reveal_value(_ENV_KEY)
+	split("", assigned_value)
+	return resolved_value
+}
+function resolve_loaded_values(    name_index, name, value, pass, changed_count, changed_names, changed_values, resolved_value, is_self_referencing_by_name, changed_list) {
+	split("", assigned_value)
+	display_path = ""
+	line_number = 0
+	for (name_index = 1; name_index <= raw_count; name_index += 1) if (is_self_referencing(raw_names[name_index], value_by_name[raw_names[name_index]] "")) is_self_referencing_by_name[raw_names[name_index]] = 1
+	for (pass = 0; pass < 5; pass += 1) {
+		changed_count = 0
+		for (name_index = 1; name_index <= raw_count; name_index += 1) {
+			name = raw_names[name_index]
+			if (!index(value = (name in value_by_name) ? value_by_name[name] : "", "$$")) continue
+			if (name in is_self_referencing_by_name) hide_own_value(name)
+			resolved_value = resolve_variables(resolve_commands(value))
+			if (name in is_self_referencing_by_name) reveal_value(name)
+			if (resolved_value != value) { changed_names[++changed_count] = name; changed_values[changed_count] = resolved_value }
+		}
+		if (!changed_count) break
+		for (name_index = 1; name_index <= changed_count; name_index += 1) populate(changed_names[name_index], changed_values[name_index], 1)
+	}
+	if (pass == 5 && changed_count) {
+		for (name_index = 1; name_index <= changed_count; name_index += 1) changed_list = changed_list (name_index > 1 ? ", " : "") changed_names[name_index]
+		fail("Too many levels of variable indirection in env vars: " changed_list ".")
+	}
+	for (name_index = 1; name_index <= raw_count; name_index += 1) value_by_name[raw_names[name_index]] = unescape(value_by_name[raw_names[name_index]] "")
+}
+function escape_for_make(value) {
+	gsub(/\$$/, "$$$$", value)
+	gsub(/#/, "\\#", value)
+	gsub(/\n/, "$$(_NEWLINE)", value)
+	sub(/^[ \t]/, "$$()&", value)
+	sub(/\\$$/, "&$$()", value)
+	return value
+}
+function is_test_environment(environment,    test_count, tests, test_index) {
+	test_count = split(_TEST_ENVS, tests, /[ \t]+/)
+	for (test_index = 1; test_index <= test_count; test_index += 1) if (tests[test_index] == environment) return 1
+	return 0
+}
+BEGIN {
+	SQ = sprintf("%c", 39)
+	MARK = sprintf("%c", 1)
+	for (name in ENVIRON) if (name !~ /^HTTP_/) value_by_name[name] = ENVIRON[name]
+	DUMP_PROGRAM = "$$dump = include $$argv[1]; if (!is_array($$dump)) exit; if (isset($$dump[$$argv[2]], $$argv[3]) && $$argv[3] !== $$dump[$$argv[2]]) exit(\"#other\\n\"); echo \"#use\\n\"; foreach ($$dump as $$name => $$value) echo $$name, \"=\", chr(39), str_replace(chr(39), chr(39) . chr(92) . chr(39) . chr(39), $$value), chr(39), \"\\n\";"
+	if (_ENV_VALUE != "") value_by_name[_ENV_KEY] = _ENV_VALUE
+	if (_DUMP == "") report_file(_BASE ".local.php", "missing", "")
+	if (_DUMP != "" && load_dump(_DUMP)) environment =(_ENV_KEY in value_by_name) ? value_by_name[_ENV_KEY] : _DEFAULT_ENV
+	else {
+		if (!load(_BASE)) load(_BASE ".dist")
+		else if (_REPORT && does_path_exist(_BASE ".dist")) report_file(_BASE ".dist", "skipped", _BASE)
+		if (!(_ENV_KEY in value_by_name)) populate(_ENV_KEY, _DEFAULT_ENV, 0)
+		environment = resolve_environment_key(value_by_name[_ENV_KEY])
+		if (!is_test_environment(environment) && load(_BASE ".local")) environment = resolve_environment_key(value_by_name[_ENV_KEY])
+		if (environment != "local") { load(_BASE "." environment); load(_BASE "." environment ".local") }
+	}
+	resolve_loaded_values()
+	if (!(_ENV_KEY in order_index)) order[order_index[_ENV_KEY] = ++order_count] = _ENV_KEY
+	if (_REPORT) {
+		for (record_index = 1; record_index <= record_count; record_index += 1) {
+			name = record_key[record_index]
+			if (name == "") { printf "%s\037\037%s\037%s\n", record_file[record_index], record_value[record_index], record_line[record_index]; continue }
+			value = last_record_of_key[name] == record_index && (name in is_loaded) ? value_by_name[name] : unescape(record_value[record_index])
+			gsub(/\n/, " ", value)
+			overriding_path = !(name in is_loaded) ? "environment" : last_record_of_key[name] != record_index ? record_file[last_record_of_key[name]] : ""
+			printf "%s\037%s\037%s\037%s\037%s\n", record_file[record_index], name, value, overriding_path, record_line[record_index]
+		}
+		exit
+	}
+	if (_ENVIRONMENT) {
+		for (name_index = 1; name_index <= order_count; name_index += 1) {
+			name = order[name_index]
+			if (!(name in is_loaded) && name != _ENV_KEY) continue
+			if (_FALLBACK) printf "%s=$${%s-%s} ", name, name, quote_for_shell(value_by_name[name])
+			else printf "%s=%s ", name, quote_for_shell(value_by_name[name])
+		}
+		exit
+	}
+	printf "_DOTENV_STAGE := %s%s", escape_for_make(environment), _SEPARATOR
+	for (name_index = 1; name_index <= order_count; name_index += 1) if (order[name_index] in is_loaded || order[name_index] == _ENV_KEY) environment_text = environment_text order[name_index] "=" quote_for_shell(value_by_name[order[name_index]]) " "
+	gsub(/\n/, " ", environment_text)
+	printf "_DOTENV_ENVIRONMENT := %s%s", escape_for_make(environment_text), _SEPARATOR
+	printf "define _DOTENV_ASSIGNMENTS%s", _SEPARATOR
+	for (name_index = 1; name_index <= order_count; name_index += 1) {
+		name = order[name_index]
+		printf "%s ?= %s%s", name, escape_for_make(value_by_name[name]), _SEPARATOR
+		printf "export %s%s", name, _SEPARATOR
+		printf "_DOTENV_KEYS += %s%s", name, _SEPARATOR
+		if (!(name in ENVIRON)) printf "_DOTENV_FILE_KEYS += %s%s", name, _SEPARATOR
+	}
+	printf "endef%s", _SEPARATOR
+}
+endef
+
+_DOTENV_ENV_VALUE := $($(DOTENV_ENV_KEY))
+_DOTENV_DUMP      := $(and $(_DOTENV_BASE),$(wildcard $(_DOTENV_BASE).local.php))
+
+ifneq ($(_DOTENV_DUMP),)
+ifeq ($(call _is_on_path,php),)
+$(error [$(_LABEL)] `$(patsubst $(CURDIR)/%,%,$(_DOTENV_DUMP))` needs `php` to load. Install PHP or delete the file)
+endif
+endif
+
+_DOTENV_AWK_FLAGS = -v _BASE='$(_DOTENV_BASE)' \
+	-v _CURDIR='$(CURDIR)' \
+	-v _ENV_KEY='$(DOTENV_ENV_KEY)' \
+	-v _ENV_VALUE='$(_DOTENV_ENV_VALUE)' \
+	-v _DEFAULT_ENV='$(DOTENV_DEFAULT_ENV)' \
+	-v _TEST_ENVS='$(DOTENV_TEST_ENVS)' \
+	-v _DUMP='$(_DOTENV_DUMP)' \
+	-v _PREFIX='$(_LABEL)' \
+	-v _SEPARATOR='$(_DOTENV_SEPARATOR)'
+
+_DOTENV_OUTPUT := $(if $(wildcard $(_DOTENV_BASE) $(_DOTENV_BASE).dist $(_DOTENV_DUMP)),$(shell \
+	$(or $(AWK),awk) $(_DOTENV_AWK_FLAGS) $(call _quote_program,$(_DOTENV_AWK))))
+
+$(eval $(subst $(_DOTENV_SEPARATOR),$(_NEWLINE),$(_DOTENV_OUTPUT)))
+
+_DOTENV_FILE_KEYS := $(if $(_IS_DETECTED_BY_PARENT),$(_DOTENV_FILE_KEYS))
+
+$(eval $(value _DOTENV_ASSIGNMENTS))
+
+export _DOTENV_FILE_KEYS
+
+#---- targets
+
+TARGET_PREFIX                ?= #~~ prefixes every target, so `brnshkr` gives `brnshkr-lint`
+_TARGET_PREFIX                = $(if $(TARGET_PREFIX),$(TARGET_PREFIX)$(if $(filter %- %.,$(TARGET_PREFIX)),,-))
+export BRNSHKR_TARGET_PREFIX  = $(_TARGET_PREFIX)
+
+COLLISION_PREFIX  ?= brnshkr#~~ namespace for a shared target whose name this project uses
+_COLLISION_PREFIX  = $(if $(COLLISION_PREFIX),$(COLLISION_PREFIX)$(if $(filter %- %.,$(COLLISION_PREFIX)),,-))
+
+TARGET_ALIASES ?= h=help \
+	$(if $(call _get_goal,check),c=check) \
+	$(if $(call _get_goal,test),t=test) \
+	$(if $(call _get_goal,fix),f=fix) \
+	$(if $(call _get_goal,group),g=group)#vv #~~ short names for targets, as `<alias>=<target>` pairs
+
+PHONY ?= 1#~~ targets marked `.PHONY`, `shared` ones only, or `0` none
+
+#---v config
+
+CONFIG ?= #~~ `local`/`dist` to pin the config, else the first found
+
+BRNSHKR_CONVENTIONS ?= $(if $(filter brnshkr @brnshkr,$(VENDOR)),1)#~~ whether the @brnshkr conventions go into `AGENTS.md`, on for the `brnshkr` vendor
+
+ARCHIVE_EXTRA_PATHS ?= $(if $(_HAS_SYMFONY),assets/ \
+	bin/console \
+	config/ \
+	importmap.php \
+	migrations/ \
+	public/ \
+	templates/ \
+	translations/)#~~ extra paths an archive ships, a trailing `/` for a directory
+
+FRESH_KEEP ?= /$(_LOCAL_DIR)/ \
+	*.local \
+	*.local.* \
+	/.idea/ \
+	/.vscode/ \
+	/.fleet/ \
+	/.zed/ \
+	/.history/ \
+	/.claude/ \
+	/.agents/ \
+	/.cursor/ \
+	/.aider* \
+	/.continue/ \
+	/.windsurf/#~~ patterns `fresh` keeps outside the dependency directories, unless `--all` is passed
+
+GIT_HOOKS ?= $(if $(_HAS_COMMITLINT),commit-msg=$(call _target,commitlint))#~~ git hooks this project installs, as `<hook>=<target>` pairs
 
 #---vvv tools
 
@@ -262,6 +753,7 @@ _LABEL   = $(VENDOR)$(if $(and $(VENDOR),$(PACKAGE)),/)$(PACKAGE)
 SHELL          := $(if $(filter-out default,$(origin SHELL)),$(SHELL),/bin/sh)#~~ shell the recipes run in
 PHP            ?= $(RUN) php#~~ command that runs `php`
 NODE           ?= node#~~ command that runs `node`
+JS_EXEC        ?= $(if $(_HAS_BUN),$(BUN) $(BUN_FLAGS) x,$(RUN) $(_JS_PACKAGE_MANAGER) exec$(if $(filter npm,$(_JS_PACKAGE_MANAGER)), --no --))#~~ command that runs a JavaScript tool, picked from `packageManager` or the lock file
 DOCKER         ?= docker#~~ command that runs `docker`
 DOCKER_COMPOSE ?= $(DOCKER) compose#~~ command that runs `compose`
 
@@ -280,12 +772,14 @@ ENV_BIN         ?= env#~~ path to `env` binary
 FIND            ?= find#~~ path to `find` binary
 GIT             ?= git#~~ path to `git` binary
 ID              ?= id#~~ path to `id` binary
+LESS_BIN        ?= less#~~ path to `less` binary
 LN              ?= ln#~~ path to `ln` binary
 LS              ?= ls#~~ path to `ls` binary
 MKDIR           ?= mkdir#~~ path to `mkdir` binary
 MKTEMP          ?= mktemp#~~ path to `mktemp` binary
 MV              ?= mv#~~ path to `mv` binary
 PS              ?= ps#~~ path to `ps` binary
+READLINK        ?= readlink#~~ path to `readlink` binary
 RM              := $(if $(filter-out default,$(origin RM)),$(RM),rm)#~~ path to `rm` binary
 SCRIPT          ?= script#~~ path to `script` binary
 SECURITY        ?= security#~~ path to macOS's `security` binary
@@ -298,45 +792,56 @@ TPUT            ?= tput#~~ path to `tput` binary
 TR              ?= tr#~~ path to `tr` binary
 UPDATE_CA_CERTS ?= update-ca-certificates#~~ path to `update-ca-certificates` binary
 WSLPATH         ?= wslpath#~~ path to `wslpath` binary
+XARGS           ?= xargs#~~ path to `xargs` binary
+
+#**
+#* Joins a list the way `Str::joinAsQuotedList()` and its JavaScript twin do, so the three read alike.
+#*
+#* parameters:
+#*   items: list<string>
+#*   type?: OneOf<conjunction | disjunction> = conjunction
+#*
+#* returns: string
+#*
+define _join_as_quoted_list
+$(if $(word 2,$1),$(subst $(_SPACE),$(_COMMA)$(_SPACE),$(foreach \
+	ITEM,$(filter-out $(lastword $1),$1),`$(ITEM)`))$(if $(word 3,$1),$(_COMMA)) $(if \
+	$(filter disjunction,$2),or,and) `$(lastword $1)`,$(if \
+	$1,`$1`))
+endef
 
 #---v container
 
-COMPOSE_FILE       ?= $(_DOTENV_COMPOSE_FILE)#~~ Compose files, colon-separated, instead of this project's
-APP_SERVICE        ?= app#~~ Compose service the tools run in, empty for this machine
-APP_SERVICE_MODE   ?= exec#~~ `run` starts a throwaway container instead of entering one
-ACTIONLINT_SERVICE ?= actionlint#~~ Compose service `actionlint` runs in, where the project has one
-HADOLINT_SERVICE   ?= hadolint#~~ Compose service `hadolint` runs in, where the project has one
-NODE_SERVICE       ?= node#~~ Compose service `node` runs in, where the project has one, empty to run it on the host
-SEMGREP_SERVICE    ?= semgrep#~~ Compose service `semgrep` runs in, where the project has one
-IS_IN_CONTAINER    ?= $(if $(wildcard /.dockerenv /run/.containerenv),1)#~~ whether the tools already run in a container
-RUN                ?= $(call run_in,$(APP_SERVICE))#~~ command the tools run through, empty on this machine
-APP_DIR            ?= $(or $(_SERVICE_DIRECTORY),$(CURDIR))#~~ where the tools see the sources, not `CURDIR` in a container
-HOST_UID           ?= $(or $(word 1,$(_HOST_IDS)),1000)#vv #~~ user a container writes the bind mount as
-HOST_GID           ?= $(or $(word 2,$(_HOST_IDS)),1000)#vv #~~ group a container writes the bind mount as
-HOST_APP_DIR       ?= $(CURDIR)#vv #~~ where this project sits on this machine, bound by Compose
-FORGE_REPOSITORY   ?= $(or $(_DOTENV_FORGE_REPOSITORY),ghcr.io/brnshkr/forge)#vv #~~ where forge's images and Compose fragments are published
+COMPOSE_FILE             ?= #~~ Compose files, colon-separated, instead of this project's
+APP_SERVICE              ?= php-app bun-app#~~ Compose services the tools run in, the first one the Compose files define, empty for this machine
+CLI_SERVICE              ?= cli#~~ Compose service the tools run in where the project defines none of `APP_SERVICE`
+APP_SERVICE_MODE         ?= exec#~~ `run` starts a throwaway container instead of entering one
+CONTAINER_KEYS           ?= #~~ more variables a target hands to its container tool, read from the environment
+ACTIONLINT_SERVICE       ?= actionlint#~~ Compose service `actionlint` runs in, where the project has one
+HADOLINT_SERVICE         ?= hadolint#~~ Compose service `hadolint` runs in, where the project has one
+NODE_SERVICE             ?= node#~~ Compose service `node` runs in, where the project has one, empty to run it on the host
+SEMGREP_SERVICE          ?= semgrep#~~ Compose service `semgrep` runs in, where the project has one
+SHELLCHECK_SERVICE       ?= shellcheck#~~ Compose service `shellcheck` runs in, where the project has one
+IS_IN_CONTAINER          ?= $(if $(wildcard $(_CONTAINER_MARKERS)),1)#~~ whether the tools already run in a container
+RUN                      ?= $(call run_in,$(_TOOL_SERVICE))#~~ command the tools run through, empty on this machine
+APP_DIR                  ?= $(or $(_SERVICE_DIRECTORY),$(CURDIR))#~~ where the tools see the sources, not `CURDIR` in a container
+HOST_UID                 ?= $(or $(word 1,$(_HOST_IDS)),1000)#vv #~~ user a container writes the bind mount as
+HOST_GID                 ?= $(or $(word 2,$(_HOST_IDS)),1000)#vv #~~ group a container writes the bind mount as
+HOST_APP_DIR             ?= $(CURDIR)#vv #~~ where this project sits on this machine, bound by Compose
+FORGE_NAMESPACE          ?= docker.io/brnshkr#vv #~~ where forge's images and Compose fragments are published
+FORGE_IMAGE_NAMESPACE    ?= $(FORGE_NAMESPACE)#vv #~~ where forge's images are published
+FORGE_FRAGMENT_NAMESPACE ?= $(FORGE_NAMESPACE)#vv #~~ where forge's Compose fragments are published
 
-_HOST_IDS = $(eval _HOST_IDS := $$(shell $(ID) -u 2>/dev/null; $(ID) -g 2>/dev/null))$(_HOST_IDS)
+_CONTAINER_MARKERS := /.dockerenv /run/.containerenv
+_HOST_IDS           = $(eval _HOST_IDS := $$(shell $(ID) -u 2>/dev/null; $(ID) -g 2>/dev/null))$(_HOST_IDS)
 
 _HOST_ENVIRONMENT = $(_DOTENV_DEFAULT_ENVIRONMENT) \
 	HOST_UID='$(HOST_UID)' \
 	HOST_GID='$(HOST_GID)' \
 	HOST_APP_DIR='$(HOST_APP_DIR)' \
-	FORGE_REPOSITORY='$(FORGE_REPOSITORY)'
-
-#**
-#* Whether a command is on `PATH`, or exists where it names a path, looked up without starting a shell.
-#*
-#* parameters:
-#*   command: string
-#*
-#* returns: string
-#*
-define _is_on_path
-$(firstword $(wildcard $(if $(findstring /,$1),$1,$(addsuffix /$1,$(subst :, ,$(PATH))))))
-endef
-
-_IS_DETECTED_BY_PARENT := $(filter $(CURDIR),$(_BRNSHKR_DETECTED_IN))
+	FORGE_NAMESPACE='$(FORGE_NAMESPACE)' \
+	FORGE_IMAGE_NAMESPACE='$(FORGE_IMAGE_NAMESPACE)' \
+	FORGE_FRAGMENT_NAMESPACE='$(FORGE_FRAGMENT_NAMESPACE)'
 
 _COMPOSE_CANDIDATES := compose.yaml \
 	compose.yml \
@@ -346,44 +851,53 @@ _COMPOSE_CANDIDATES := compose.yaml \
 _COMPOSE_CANDIDATE = $(firstword $(wildcard \
 	$(addprefix $(CURDIR)/,$(_COMPOSE_CANDIDATES)) \
 	$(addprefix $(CURDIR)/$(_CONFIG_DIR)/,$(_COMPOSE_CANDIDATES)) \
+	$(addprefix $(CURDIR)/$(_CONFIG_DIR)/docker/,$(_COMPOSE_CANDIDATES)) \
+	$(addprefix $(CURDIR)/docker/,$(_COMPOSE_CANDIDATES)) \
 ))
 
 COMPOSE_FILES = $(or $(subst :, ,$(COMPOSE_FILE)),$(_COMPOSE_CANDIDATE))#~~ Compose files the container targets use
 
-_COMPOSE       = $(DOCKER_COMPOSE) $(addprefix -f ,$(COMPOSE_FILES))
-_HAS_CONTAINER = $(if $(IS_IN_CONTAINER),,$(if $(APP_SERVICE),$(if $(COMPOSE_FILES),$(_HAS_DOCKER))))
-_SERVE_FLAGS   = $(if $(_HAS_CONTAINER),--host 0.0.0.0 --no-open)
+_COMPOSE                    = $(DOCKER_COMPOSE) $(addprefix -f ,$(COMPOSE_FILES))
+_COMPOSE_PROJECT_CONTAINERS = --filter label=com.docker.compose.project.config_files=$(subst $(_SPACE),$(_COMMA),$(abspath $(COMPOSE_FILES)))
+_COMPOSE_CONTAINERS         = --filter status=running $(_COMPOSE_PROJECT_CONTAINERS)
+_HAS_CONTAINER              = $(if $(IS_IN_CONTAINER),,$(if $(APP_SERVICE),$(if $(COMPOSE_FILES),$(_HAS_DOCKER))))
+_SERVE_FLAGS                = $(if $(_HAS_CONTAINER),--host 0.0.0.0 --no-open)
 
 define _SERVICE_AWK
 /^services:/ { in_services = 1; next }
 /^[^[:space:]]/ { in_services = 0 }
-in_services && /^  [^[:space:]]/ { service = $$1; sub(/:$$/, "", service); services = services " " service }
-in_services && service == _SERVICE && /^    working_dir:/ { directory = $$2; gsub(/["'"'"']/, "", directory) }
-in_services && service == _SERVICE && /^    image:/ { image = $$2; gsub(/["'"'"']/, "", image) }
-END { if (directory != "") print directory, (image == "" ? "-" : image) services }
+in_services && /^  [^[:space:]]/ { service = $$1; sub(/:$$/, "", service); services = services " " service; listed_services[service] = 1 }
+in_services && /^    working_dir:/ { directory_by_service[service] = $$2; gsub(/["'"'"']/, "", directory_by_service[service]) }
+in_services && /^    image:/ { image_by_service[service] = $$2; gsub(/["'"'"']/, "", image_by_service[service]) }
+END { candidate_count = split(_SERVICE " " _FALLBACK_SERVICE, candidates, " "); for (index_ = 1; index_ <= candidate_count && tool_service == ""; index_ += 1) if (candidates[index_] in listed_services) tool_service = candidates[index_]; directory = directory_by_service[tool_service]; image = image_by_service[tool_service]; if (directory != "") print tool_service, directory, (image == "" ? "-" : image) services }
 endef
 
 _CONTAINER_KEYS := ACTIONLINT_SERVICE \
 	APP_DIR \
 	APP_SERVICE \
 	APP_SERVICE_MODE \
+	CLI_SERVICE \
 	COMPOSE_FILE \
+	CONTAINER_KEYS \
 	DOCKER \
 	DOCKER_COMPOSE \
 	HADOLINT_SERVICE \
 	IS_IN_CONTAINER \
 	NODE_SERVICE \
 	RUN \
-	SEMGREP_SERVICE
+	SEMGREP_SERVICE \
+	SHELLCHECK_SERVICE
 
 _TERMINAL_KEYS := BRNSHKR_CACHE_DIR \
 	BRNSHKR_CONFIG_DIR \
 	BRNSHKR_DEBUG \
 	BRNSHKR_LOCAL_DIR \
+	BRNSHKR_TARGET_PREFIX \
 	CI \
 	CLICOLOR \
 	CLICOLOR_FORCE \
 	COLUMNS \
+	DO_NOT_TRACK \
 	EDITOR_URL \
 	FORCE_COLOR \
 	NO_COLOR \
@@ -391,15 +905,10 @@ _TERMINAL_KEYS := BRNSHKR_CACHE_DIR \
 
 _COMMAND_LINE_KEYS       = $(foreach VARIABLE,$(.VARIABLES),$(if $(filter command line,$(origin $(VARIABLE))),$(VARIABLE)))
 _NON_EMPTY_TERMINAL_KEYS = $(foreach KEY,$(_TERMINAL_KEYS),$(if $(call _forwarded_value,$(KEY)),$(KEY)))
-_FORWARDED_KEYS          = $(filter-out $(_CONTAINER_KEYS) $(_DOTENV_KEYS),$(sort $(_NON_EMPTY_TERMINAL_KEYS) $(_COMMAND_LINE_KEYS)))
+_FORWARDED_KEYS          = $(filter-out $(_CONTAINER_KEYS) $(_DOTENV_KEYS),$(sort $(_NON_EMPTY_TERMINAL_KEYS) $(call _get_variable_names,$(CONTAINER_KEYS) $(filter-out _%,$(_COMMAND_LINE_KEYS)))))
 _DECLARED_KEYS           = $(filter-out $(_CONTAINER_KEYS),$(_DOTENV_KEYS))
 
 #--- output
-
-define _NEWLINE
-
-
-endef
 
 _UNQUOTABLE_CHARACTERS := ' " $$ ` \ %
 
@@ -408,15 +917,23 @@ _UNQUOTABLE_NAME := $(or $(if $(word 2,$(CURDIR))$(findstring $(_NEWLINE),$(CURD
 	CHARACTER,$(_UNQUOTABLE_CHARACTERS),$(findstring $(CHARACTER),$(NAME)))),$(NAME)))))
 
 ifneq ($(_UNQUOTABLE_NAME),)
-$(error [$(_LABEL)] `$(call _mask_control_characters,$(_UNQUOTABLE_NAME),$(_CONTROL_CHARACTERS))` holds a character the recipes cannot quote, so rename it)
+$(error [$(_LABEL)] Unquotable character in `$(call _mask_control_characters,$(_UNQUOTABLE_NAME),$(_CONTROL_CHARACTERS))`. Rename it)
 endif
 
 ifneq ($(filter . ..,$(VENDOR) $(PACKAGE)),)
-$(error [$(_LABEL)] `$(_LABEL)` cannot name a package, so fix the manifest's `name`)
+$(error [$(_LABEL)] `$(_LABEL)` is no package name. Set `VENDOR` and `PACKAGE`)
+endif
+
+ifneq ($(_DOLLAR_VARIABLES),)
+$(error [$(_LABEL)] Unexpected `$$` in `$(firstword $(_DOLLAR_VARIABLES))`. Write it as `$$$$`)
+endif
+
+ifneq ($(_BACKTICK_VARIABLES),)
+$(error [$(_LABEL)] Unexpected backtick in `$(firstword $(_BACKTICK_VARIABLES))`)
 endif
 
 DEBUG               ?= #~~ whether each command is echoed
-unexport DEBUG       # NOTICE: the `debug` package reads this from the environment
+unexport DEBUG       # NOTICE: The `debug` package reads this from the environment
 DEBUG_PREFIX        ?= $(_ANNOUNCE)$(if $(or $(_IS_DEBUG),$(_IS_TRACE)),,@)#vvv #~~ prefix for a command
 _IS_DEBUG            = $(filter-out $(_FALSE),$(DEBUG))
 export BRNSHKR_DEBUG = $(if $(_IS_DEBUG),1)
@@ -426,13 +943,12 @@ TRACE_PREFIX ?= $(if $(_IS_TRACE),,@)$(_ANNOUNCE_IN_SHELL)#vvv #~~ prefix for a 
 _IS_TRACE     = $(filter-out $(_FALSE),$(TRACE))
 
 ANNOUNCEMENT       ?= Running `%s`#v #~~ message before each target a verb runs, `%s` the target
-_IS_UNANNOUNCED     = $(and $(_IS_ANNOUNCING),$(ANNOUNCEMENT),$(filter-out _% %-group $(_ANNOUNCED),$(_GOAL)))
-_ANNOUNCE           = $(if $(_IS_UNANNOUNCED),$(eval _ANNOUNCED += $(_GOAL))$(info $(shell $(_ANNOUNCEMENT_LOG))))
-_ANNOUNCE_IN_SHELL  = $(if $(_IS_UNANNOUNCED),$(eval _ANNOUNCED += $(_GOAL))$(_ANNOUNCEMENT_LOG);)
-_ANNOUNCEMENT_LOG   = $(call log,$(ANNOUNCEMENT),$(COLOR_NOTICE),$(call _quoted,$(_GOAL)))
+_ANNOUNCED_GOAL     = $(_GOAL)
+_IS_UNANNOUNCED     = $(and $(_IS_ANNOUNCING),$(ANNOUNCEMENT),$(filter-out _% %-group $(_ANNOUNCED),$(_ANNOUNCED_GOAL)))
+_ANNOUNCE           = $(if $(_IS_UNANNOUNCED),$(eval _ANNOUNCED += $(_ANNOUNCED_GOAL))$(shell $(_ANNOUNCEMENT_LOG)))
+_ANNOUNCE_IN_SHELL  = $(if $(_IS_UNANNOUNCED),$(eval _ANNOUNCED += $(_ANNOUNCED_GOAL))$(_ANNOUNCEMENT_LOG);)
+_ANNOUNCEMENT_LOG   = $(call log,$(ANNOUNCEMENT),$(COLOR_NOTICE),$(call _quoted,$(_ANNOUNCED_GOAL)))
 
-_FALSE := 0 false off no
-_TRUE  := 1 true on yes
 _IS_CI  = $(filter-out $(_FALSE),$(CI))
 
 _MAKE_FLAGS  = $(if $(or $(_IS_DEBUG),$(_IS_TRACE)),--no-print-directory,-s) _IS_ANNOUNCING=
@@ -446,206 +962,47 @@ _INHERITED_FLAGS = $(foreach VARIABLE,$(_UNEXPORTED_VARIABLES), \
 
 BRNSHKR_CONFIG_ERROR_CODE ?= 69#vvv #~~ the error code for custom errors thrown by this Makefile
 
-#---v dotenv
-
-DOTENV             ?= 1#~~ base path of the environment files, `1` for `.env`, `0` none
-DOTENV_ENV_KEY     ?= APP_ENV#~~ variable naming the current environment
-DOTENV_DEFAULT_ENV ?= dev#~~ environment assumed when the variable is unset
-DOTENV_TEST_ENVS   ?= test#~~ environments that skip the `.env.local` file
-DOTENV_STAGES      := $(filter-out local %.local %.example,$(patsubst .env.%,%,$(notdir $(wildcard $(CURDIR)/.env.*))))#~~ stages the `.env.<stage>` files name
-_CURRENT_ENV        = $(or $($(DOTENV_ENV_KEY)),$(DOTENV_DEFAULT_ENV))
-_DOTENV_BASE       := $(if $(filter-out $(_FALSE),$(DOTENV)),$(CURDIR)/$(or $(filter-out $(_TRUE),$(DOTENV)),.env))
-_DOTENV_SEPARATOR  := @@brnshkr-dotenv-newline@@
-_CONFIG_STAGES      = $(sort $(DOTENV_STAGES) $(DOTENV_DEFAULT_ENV))
-
-_DOTENV_REFUSED_STAGES := $(if $(wildcard $(CURDIR)/.env.*),$(shell for file in .env.*; do \
-	case "$$file" in (*[!A-Za-z0-9._-]*) [ ! -e "$$file" ] || printf '%s ' "$$file" | $(TR) '[:cntrl:]' '?';; esac; \
-done))
-
-ifneq ($(_DOTENV_REFUSED_STAGES),)
-$(error [$(_LABEL)] `$(firstword $(_DOTENV_REFUSED_STAGES))` does not name a stage, which takes only letters, digits, `.`, `_` and `-`)
-endif
-
-_DOTENV_RESET = $(if $(_DOTENV_FILE_KEYS),$(ENV_BIN) $(foreach KEY,$(sort $(_DOTENV_FILE_KEYS)),-u $(KEY)) )
-
-define _DOTENV_AWK
-function fail(message) { if (_KEY != "") exit 1; if (_ENVIRONMENT) { print "[" _PREFIX "] " message > "/dev/stderr"; exit 1 } gsub(/\$$/, "$$$$", message); printf "$$(error [%s] %s)\n", _PREFIX, message; exit 1 }
-function quote_for_shell(text,    quoted_text, position) {
-	quoted_text = ""
-	while ((position = index(text, SQ))) { quoted_text = quoted_text substr(text, 1, position - 1) SQ "\\" SQ SQ; text = substr(text, position + 1) }
-	return SQ quoted_text text SQ
-}
-function unquote(value,    quote) {
-	quote = substr(value, 1, 1)
-	if ((quote == "\"" || quote == SQ) && length(value) > 1 && substr(value, length(value), 1) == quote) return substr(value, 2, length(value) - 2)
-	return value
-}
-function add_definition(key, value, is_single_quoted, path) {
-	if (!(key in definition_count_by_key)) order[++count] = key
-	definition_count_by_key[key] += 1
-	raw_value_by_definition[key, definition_count_by_key[key]] = value
-	path_by_definition[key, definition_count_by_key[key]] = path
-	if (is_single_quoted) single_quoted_definitions[key, definition_count_by_key[key]] = 1
-}
-function resolve(key, definition, depth) {
-	if (depth > 32) fail("`" key "` refers back to itself in `" path_by_definition[key, definition] "`")
-	if ((key, definition) in single_quoted_definitions) return raw_value_by_definition[key, definition]
-	return interpolate(raw_value_by_definition[key, definition], key, definition, depth)
-}
-function get_value(name, key, definition, depth) {
-	if (name == key) return definition > 1 ? resolve(name, definition - 1, depth + 1) : (name in ENVIRON) ? ENVIRON[name] : ""
-	if (name in ENVIRON) return ENVIRON[name]
-	if (name in definition_count_by_key) return resolve(name, definition_count_by_key[name], depth + 1)
-	return (name in assigned_value_by_key) ? assigned_value_by_key[name] : ""
-}
-function interpolate(value, key, definition, depth,    out, position, backslash_count, rest, name, name_length, closing, operator, default_value, resolved_value) {
-	out = ""
-	while ((position = index(value, "$$")) > 0) {
-		backslash_count = 0
-		while (backslash_count < position - 1 && substr(value, position - backslash_count - 1, 1) == "\\") backslash_count += 1
-		rest = substr(value, position + 1)
-		if (backslash_count % 2) { out = out substr(value, 1, position - 2) "$$"; value = rest; continue }
-		out = out substr(value, 1, position - 1)
-		if (match(rest, /^[{]_?[A-Za-z][A-Za-z0-9_]*/)) {
-			name_length = RLENGTH - 1
-			name = substr(rest, 2, name_length)
-			closing = index(rest, "}")
-			operator = (closing > name_length + 3) ? substr(rest, name_length + 2, 2) : ""
-			if (closing == name_length + 2 || operator == ":-" || operator == ":=") {
-				default_value = (operator == "") ? "" : substr(rest, name_length + 4, closing - name_length - 4)
-				if (index(default_value, "$$")) fail("`$$` in the default of `$${" name "}` in `" path_by_definition[key, definition] "` is not supported")
-				resolved_value = get_value(name, key, definition, depth)
-				if (resolved_value == "" && operator == ":=") assigned_value_by_key[name] = default_value
-				if (resolved_value == "" && operator != "") resolved_value = default_value
-				out = out resolved_value
-				value = substr(rest, closing + 1)
-				continue
-			}
-		} else if (match(rest, /^_?[A-Za-z][A-Za-z0-9_]*/)) {
-			name_length = RLENGTH
-			out = out get_value(substr(rest, 1, name_length), key, definition, depth)
-			value = substr(rest, name_length + 1)
-			continue
-		}
-		out = out "$$"
-		value = rest
-	}
-	return out value
-}
-function load(path,    line, key, value, quote, continued_line, line_number, key_line_number) {
-	if ((getline line < path) < 0) return 0
-	do {
-		key_line_number = ++line_number
-		sub(/\r$$/, "", line)
-		if (line ~ /^[ \t]*($$|#)/) continue
-		sub(/^[ \t]*export[ \t]+/, "", line)
-		if (line !~ /^[A-Za-z_][A-Za-z0-9_]*[ \t]*=/) continue
-		key = line
-		sub(/[ \t]*=.*$$/, "", key)
-		value = substr(line, index(line, "=") + 1)
-		sub(/^[ \t]+/, "", value)
-		quote = substr(value, 1, 1)
-		if (quote == "\"" || quote == SQ) {
-			while (!(length(value) > 1 && substr(value, length(value), 1) == quote)) {
-				if ((getline continued_line < path) <= 0) fail("unterminated quote in `" path "`")
-				line_number += 1
-				sub(/\r$$/, "", continued_line)
-				value = value "\n" continued_line
-			}
-		} else {
-			sub(/[ \t]+#.*$$/, "", value)
-			sub(/[ \t]+$$/, "", value)
-		}
-		if (quote != SQ && value ~ /\$$\(/) fail("`$$(...)` in `" path "` is not supported, use `$${VAR}`")
-		add_definition(key, unquote(value), quote == SQ, path)
-		if (_REPORT) { record_file[++record_count] = path; record_key[record_count] = key; record_definition[record_count] = definition_count_by_key[key]; record_line[record_count] = key_line_number; last_record_of_key[key] = record_count }
-	} while ((getline line < path) > 0)
-	close(path)
-	return 1
-}
-function get_environment(fallback,    value) { value = _ENV_VALUE != "" ? _ENV_VALUE : (_ENV_KEY in definition_count_by_key) ? resolve(_ENV_KEY, definition_count_by_key[_ENV_KEY], 0) : ""; return value != "" ? value : fallback }
-BEGIN {
-	SQ = sprintf("%c", 39)
-	if (!load(_BASE)) load(_BASE ".dist")
-	env = get_environment(_DEFAULT_ENV)
-	split(_TEST_ENVS, tests, /[ \t]+/)
-	for (i in tests) if (tests[i] == env) is_test = 1
-	if (!is_test) { load(_BASE ".local"); env = get_environment(env) }
-	if (env != "local") { load(_BASE "." env); load(_BASE "." env ".local") }
-	add_definition(_ENV_KEY, env, 1, "")
-	if (_KEY != "") {
-		if ((_KEY in definition_count_by_key) && !(_KEY in ENVIRON)) printf "%s", resolve(_KEY, definition_count_by_key[_KEY], 0)
-		exit
-	}
-	if (_REPORT) {
-		for (record_index = 1; record_index <= record_count; record_index += 1) {
-			key = record_key[record_index]
-			value = resolve(key, record_definition[record_index], 0)
-			gsub(/\n/, " ", value)
-			printf "%s\037%s\037%s\037%s\037%s\n", record_file[record_index], key, value, (key in ENVIRON) ? "environment" : (last_record_of_key[key] != record_index) ? record_file[last_record_of_key[key]] : "", record_line[record_index]
-		}
-		exit
-	}
-	if (_ENVIRONMENT) {
-		for (i = 1; i <= count; i += 1) if (!(order[i] in ENVIRON)) printf "%s=%s ", order[i], quote_for_shell(resolve(order[i], definition_count_by_key[order[i]], 0))
-		exit
-	}
-	for (i = 1; i <= count; i += 1) {
-		key = order[i]
-		value = resolve(key, definition_count_by_key[key], 0)
-		gsub(/\$$/, "$$$$", value)
-		gsub(/#/, "\\#", value)
-		gsub(/\n/, "$$(_NEWLINE)", value)
-		sub(/^[ \t]/, "$$()&", value)
-		sub(/\\$$/, "&$$()", value)
-		printf "%s ?= %s%s", key, value, _SEPARATOR
-		printf "export %s%s", key, _SEPARATOR
-		printf "_DOTENV_KEYS += %s%s", key, _SEPARATOR
-		if (!(key in ENVIRON)) printf "_DOTENV_FILE_KEYS += %s%s", key, _SEPARATOR
-	}
-}
-endef
-
-_DOTENV_ENV_VALUE := $($(DOTENV_ENV_KEY))
-
-_DOTENV_AWK_FLAGS = -v _BASE='$(_DOTENV_BASE)' \
-	-v _ENV_KEY='$(DOTENV_ENV_KEY)' \
-	-v _ENV_VALUE='$(_DOTENV_ENV_VALUE)' \
-	-v _DEFAULT_ENV='$(DOTENV_DEFAULT_ENV)' \
-	-v _TEST_ENVS='$(DOTENV_TEST_ENVS)' \
-	-v _PREFIX='$(_LABEL)' \
-	-v _SEPARATOR='$(_DOTENV_SEPARATOR)'
-
-_DOTENV_COMPOSE_FILE := $(if $(and $(filter file,$(origin COMPOSE_FILE)),$(wildcard $(_DOTENV_BASE) $(_DOTENV_BASE).dist)),$(shell \
-	$(AWK) $(_DOTENV_AWK_FLAGS) -v _KEY=COMPOSE_FILE '$(_DOTENV_AWK)'))
-
-_DOTENV_FORGE_REPOSITORY := $(if $(and $(filter file,$(origin FORGE_REPOSITORY)),$(wildcard $(_DOTENV_BASE) $(_DOTENV_BASE).dist)),$(shell \
-	$(AWK) $(_DOTENV_AWK_FLAGS) -v _KEY=FORGE_REPOSITORY '$(_DOTENV_AWK)'))
-
 _HAS_DOCKER := $(if $(_IS_DETECTED_BY_PARENT),$(_HAS_DOCKER),$(if $(COMPOSE_FILES),$(call _is_on_path,$(firstword $(DOCKER)))))
 
-_DOTENV_DEFAULT_ENVIRONMENT := $(if $(and $(_HAS_CONTAINER),$(if $(_IS_DETECTED_BY_PARENT),,1),$(wildcard $(_DOTENV_BASE) $(_DOTENV_BASE).dist)), \
-	$(shell $(AWK) $(_DOTENV_AWK_FLAGS) -v _ENV_VALUE='$(DOTENV_DEFAULT_ENV)' -v _ENVIRONMENT=1 '$(_DOTENV_AWK)'))
+_DOTENV_DEFAULT_ENVIRONMENT := $(if $(and $(_HAS_CONTAINER),$(if $(_IS_DETECTED_BY_PARENT),,1),$(wildcard $(_DOTENV_BASE) $(_DOTENV_BASE).dist $(_DOTENV_DUMP))),$(if \
+	$(filter $(DOTENV_DEFAULT_ENV),$(_DOTENV_STAGE)),$(_DOTENV_ENVIRONMENT), \
+	$(shell $(_DOTENV_RESET)$(AWK) $(_DOTENV_AWK_FLAGS) -v _ENV_VALUE='$(DOTENV_DEFAULT_ENV)' -v _ENVIRONMENT=1 $(call _quote_program,$(_DOTENV_AWK)))))
+
+_DOTENV_DEFAULT_FALLBACKS := $(if $(_IS_DETECTED_BY_PARENT),$(value _DOTENV_DEFAULT_FALLBACKS),$(if \
+	$(and $(_HAS_CONTAINER),$(wildcard $(_DOTENV_BASE) $(_DOTENV_BASE).dist $(_DOTENV_DUMP))), \
+	$(shell $(_DOTENV_RESET)$(AWK) $(_DOTENV_AWK_FLAGS) -v _ENV_VALUE='$(DOTENV_DEFAULT_ENV)' -v _ENVIRONMENT=1 -v _FALLBACK=1 $(call _quote_program,$(_DOTENV_AWK)))))
+
+_DOTENV_FALLBACK_WRAPPER = $(if $(and $(_IS_IN_STAGE),$(_DOTENV_DEFAULT_FALLBACKS)),$(SHELL) -c 'eval "export $$_DOTENV_DEFAULT_FALLBACKS"; exec "$$@"' sh )
 
 ifneq ($(_HAS_CONTAINER),) # container
 
+export _EXEC_SCRIPT = $(_INTERRUPT_SCRIPT)
 export HOST_UID
 export HOST_GID
 export HOST_APP_DIR
-export FORGE_REPOSITORY
+export FORGE_NAMESPACE
+export FORGE_IMAGE_NAMESPACE
+export FORGE_FRAGMENT_NAMESPACE
 
-_SERVICE_CONFIG := $(if $(_IS_DETECTED_BY_PARENT),$(_SERVICE_DIRECTORY) $(_SERVICE_IMAGE) $(_COMPOSE_SERVICES),$(shell \
-	$(_HOST_ENVIRONMENT) $(_COMPOSE) --profile '*' config 2>/dev/null | $(AWK) -v _SERVICE='$(APP_SERVICE)' '$(_SERVICE_AWK)'))
+_SERVICE_CONFIG := $(if $(_IS_DETECTED_BY_PARENT),$(_TOOL_SERVICE) $(_SERVICE_DIRECTORY) $(_SERVICE_IMAGE) $(_COMPOSE_SERVICES),$(shell \
+	$(_DOTENV_RESET)$(_HOST_ENVIRONMENT) $(_COMPOSE) --profile '*' config 2>/dev/null \
+	| $(AWK) -v _SERVICE='$(APP_SERVICE)' -v _FALLBACK_SERVICE='$(CLI_SERVICE)' $(call _quote_program,$(_SERVICE_AWK))))
 
-_SERVICE_DIRECTORY := $(word 1,$(_SERVICE_CONFIG))
-_SERVICE_IMAGE     := $(word 2,$(_SERVICE_CONFIG))
-_COMPOSE_SERVICES  := $(wordlist 3,$(words $(_SERVICE_CONFIG)),$(_SERVICE_CONFIG))
+_TOOL_SERVICE      := $(word 1,$(_SERVICE_CONFIG))
+_SERVICE_DIRECTORY := $(word 2,$(_SERVICE_CONFIG))
+_SERVICE_IMAGE     := $(word 3,$(_SERVICE_CONFIG))
+_COMPOSE_SERVICES  := $(wordlist 4,$(words $(_SERVICE_CONFIG)),$(_SERVICE_CONFIG))
+_SERVICE_TAG       := $(lastword $(subst :, ,$(firstword $(subst @, ,$(_SERVICE_IMAGE)))))
 
 ifeq ($(_SERVICE_DIRECTORY),)
-_COMPOSE_REFUSAL := $(shell $(_HOST_ENVIRONMENT) $(_COMPOSE) --profile '*' config --quiet 2>&1 >/dev/null \
-	| $(AWK) '/ level=warning / || !NF { next } { sub(/^error while interpolating [^:]*: /, ""); print; exit }')
+_COMPOSE_REFUSAL := $(shell $(_DOTENV_RESET)$(_HOST_ENVIRONMENT) $(_COMPOSE) --profile '*' config --quiet 2>&1 >/dev/null \
+	| $(AWK) '/ level=warning / || !NF { next } { sub(/^error while interpolating [^:]*: /, ""); sub(/\.$$/, ""); print; exit }')
 
-$(error [$(_LABEL)] $(or $(_COMPOSE_REFUSAL),`$(APP_SERVICE)` has no `working_dir`), so fix the Compose file or empty `APP_SERVICE`)
+ifneq ($(_COMPOSE_REFUSAL),)
+$(error [$(_LABEL)] $(_COMPOSE_REFUSAL))
+endif
+
+$(error [$(_LABEL)] None of $(call _join_as_quoted_list,$(APP_SERVICE) $(CLI_SERVICE),disjunction) has a `working_dir`. Fix the Compose file or empty `APP_SERVICE`)
 endif
 endif # /container
 
@@ -655,6 +1012,7 @@ INDENT      ?= 1#~~ indent used in `make help` output
 VALUE_WIDTH ?= 48#~~ widest value column in `make help` outside a terminal
 
 NO_COLOR            ?= #~~ whether color is off, on for any value per no-color.org
+DO_NOT_TRACK        ?= 1#~~ whether tools skip their telemetry, off for a false value per donottrack.sh
 _IS_COLOR_FORCED     = $(or $(filter-out $(_FALSE),$(FORCE_COLOR)),$(filter-out $(_FALSE),$(CLICOLOR_FORCE)))
 _CAN_SHOW_COLOR      = $(or $(_IS_CI),$(MAKE_TERMOUT),$(filter 3.% 4.0%,$(MAKE_VERSION)))
 _ANSI_OPTION         = $(if $(_IS_NO_COLOR),--no-ansi,$(if $(_IS_PARALLEL),--ansi))
@@ -669,6 +1027,12 @@ ifneq ($(_IS_NO_COLOR),)
 export NO_COLOR := 1
 else
 unexport NO_COLOR
+endif
+
+ifneq ($(filter-out $(_FALSE),$(DO_NOT_TRACK)),)
+export DO_NOT_TRACK := 1
+else
+unexport DO_NOT_TRACK
 endif
 
 THEME         ?= #~~ the theme to use
@@ -710,6 +1074,8 @@ _EDITOR_URL_TEMPLATE = $(subst {wslDistro},$(WSL_DISTRO_NAME),$(or \
 
 _EDITOR_URL      = $(subst {cwd},$(CURDIR),$(_EDITOR_URL_TEMPLATE))
 _INLINE_CODE_URL = $(if $(_IS_NO_COLOR),,$(_EDITOR_URL_TEMPLATE))
+
+export EDITOR_URL
 
 ifeq ($(origin LOGO),undefined) # logo
 define LOGO
@@ -791,15 +1157,61 @@ MODIFIER_REVERSE   := reverse
 
 #---vvv features
 
-_MASKS_AND_TRACKED_FILES := $(shell printf '\037 \036 '; $(GIT) ls-files -z 2>/dev/null | $(TR) ' \n\000' '\037\036 ')
-_MASKED_SPACE            := $(word 1,$(_MASKS_AND_TRACKED_FILES))
-_MASKED_NEWLINE          := $(word 2,$(_MASKS_AND_TRACKED_FILES))
-_TRACKED_FILES           := $(wordlist 3,$(words $(_MASKS_AND_TRACKED_FILES)),$(_MASKS_AND_TRACKED_FILES))
-_HADOLINT_FILES          := $(strip $(foreach FILE,$(_TRACKED_FILES),$(if $(or $(filter %Dockerfile,$(FILE)),$(findstring Dockerfile.,$(FILE))),$(FILE))))
-_ACTIONLINT_FILES        := $(filter .github/workflows/%.yaml .github/workflows/%.yml,$(_TRACKED_FILES))
+#**
+#* The command listing the existing files `git ls-files` names, masked for a make list.
+#*
+#* parameters:
+#*   flags: string
+#*
+#* returns: string
+#*
+define _list_files
+$(GIT) ls-files -z $1 2>/dev/null \
+	| $(XARGS) -0 $(SHELL) -c 'for file do [ ! -e "$$file" ] && [ ! -L "$$file" ] || printf "%s\0" "$$file"; done' sh \
+	| $(TR) ' \n\000' '\037\036 '
+endef
 
-_LINTER_IMAGES := ghcr.io/brnshkr/forge:% \
-	ghcr.io/brnshkr/forge@%
+#**
+#* A list of words, each quoted so the shell reads it as one argument.
+#*
+#* parameters:
+#*   words: list<string>
+#*
+#* returns: list<string>
+#*
+define _shell_quoted
+$(foreach WORD,$1,'$(call _unmasked,$(subst $(_QUOTE),$(_QUOTE)\$(_QUOTE)$(_QUOTE),$(WORD)))')
+endef
+
+#**
+#* A tracked file name with the space and newline that make cannot hold in a list put back.
+#*
+#* parameters:
+#*   name: string
+#*
+#* returns: string
+#*
+define _unmasked
+$(subst $(_MASKED_SPACE),$(_SPACE),$(subst $(_MASKED_NEWLINE),$(_NEWLINE),$1))
+endef
+
+_MASKS_AND_PROJECT_FILES := $(shell printf '\037 \036 '; $(call _list_files,--cached --others --exclude-standard))
+
+_MASKED_SPACE        := $(word 1,$(_MASKS_AND_PROJECT_FILES))
+_MASKED_NEWLINE      := $(word 2,$(_MASKS_AND_PROJECT_FILES))
+_PROJECT_FILES       := $(wordlist 3,$(words $(_MASKS_AND_PROJECT_FILES)),$(_MASKS_AND_PROJECT_FILES))
+_TRACKED_FILES       := $(shell $(call _list_files,--cached))
+_HADOLINT_FILES      := $(strip $(foreach FILE,$(_PROJECT_FILES),$(if $(or $(filter %Dockerfile,$(FILE)),$(findstring Dockerfile.,$(FILE))),$(FILE))))
+_ACTIONLINT_FILES    := $(filter .github/workflows/%.yaml .github/workflows/%.yml,$(_PROJECT_FILES))
+_SHELLCHECK_PAGES    := $(filter %.md,$(_PROJECT_FILES))
+_SHELL_NAMED_FILES   := $(strip $(foreach FILE,$(_PROJECT_FILES),$(if $(filter %.sh %.bash %.dash %.ksh .bashrc .bash_profile .profile,$(notdir $(FILE))),$(FILE))))
+_EXTENSIONLESS_FILES := $(strip $(foreach FILE,$(_PROJECT_FILES),$(if $(findstring .,$(notdir $(FILE))),,$(FILE))))
+
+_SHELLCHECK_FILES = $(strip $(_SHELL_NAMED_FILES) $(if $(_EXTENSIONLESS_FILES),$(foreach POSITION,$(shell $(AWK) \
+	'FNR == 1 { if (/^\043![ \t]*\/([^ \t]*\/)?(env[ \t]+)?(ba|da|k)?sh([ \t]|$$)/) for (position = 1; position < ARGC; position += 1) if (ARGV[position] == FILENAME) print position; nextfile }' \
+	$(call _shell_quoted,$(_EXTENSIONLESS_FILES)) 2>/dev/null),$(word $(POSITION),$(_EXTENSIONLESS_FILES)))))
+
+_LINTER_IMAGES := $(foreach OWNER,brnshkr docker.io/brnshkr ghcr.io/brnshkr localhost/brnshkr,$(foreach NAME,forge forge-php forge-bun,$(OWNER)/$(NAME):%))
 
 #**
 #* Whether a tool this project does not install can run here.
@@ -812,25 +1224,10 @@ _LINTER_IMAGES := ghcr.io/brnshkr/forge:% \
 #* returns: string
 #*
 define _is_tool_available
-$(if $(_HAS_CONTAINER),$(or $(filter $2,$(_COMPOSE_SERVICES)),$(filter $(_LINTER_IMAGES),$(_SERVICE_IMAGE))),$(call _is_on_path,$1))
+$(if $(_HAS_CONTAINER),$(or $(filter $2,$(_COMPOSE_SERVICES)),$(and $(filter $(_LINTER_IMAGES),$(_SERVICE_IMAGE)),$(filter cli cli-chromium %-cli %-cli-chromium,$(_SERVICE_TAG)))),$(call _is_on_path,$1))
 endef
 
-define _COMPOSER_DIRECTORIES_AWK
-match($$0, /"vendor-dir"[[:space:]]*:[[:space:]]*"[^"]*"/) { \
-	vendor_directory = substr($$0, RSTART, RLENGTH); sub(/^[^:]*:[[:space:]]*"/, "", vendor_directory); sub(/"$$/, "", vendor_directory) \
-} \
-match($$0, /"bin-dir"[[:space:]]*:[[:space:]]*"[^"]*"/) { \
-	bin_directory = substr($$0, RSTART, RLENGTH); sub(/^[^:]*:[[:space:]]*"/, "", bin_directory); sub(/"$$/, "", bin_directory) \
-} \
-END { \
-	if (vendor_directory == "") vendor_directory = "vendor"; \
-	if (bin_directory == "") bin_directory = vendor_directory "/bin"; \
-	sub(/\{\$$vendor-dir\}/, vendor_directory, bin_directory); \
-	print vendor_directory, bin_directory \
-}
-endef
-
-_COMPOSER_DIRECTORIES := $(if $(wildcard $(CURDIR)/composer.json),$(shell $(AWK) '$(_COMPOSER_DIRECTORIES_AWK)' $(CURDIR)/composer.json),vendor vendor/bin)
+_COMPOSER_DIRECTORIES := $(wordlist 1,2,$(_MANIFEST_FACTS))
 _COMPOSER_VENDOR_DIR  := $(word 1,$(_COMPOSER_DIRECTORIES))
 _COMPOSER_BIN_DIR     := $(word 2,$(_COMPOSER_DIRECTORIES))
 
@@ -842,8 +1239,10 @@ _HAS_PHPSTAN         = $(wildcard $(CURDIR)/$(_COMPOSER_BIN_DIR)/phpstan)
 _HAS_PHP_CS_FIXER    = $(wildcard $(CURDIR)/$(_COMPOSER_BIN_DIR)/php-cs-fixer)
 _HAS_RECTOR          = $(wildcard $(CURDIR)/$(_COMPOSER_BIN_DIR)/rector)
 _HAS_TWIG_CS_FIXER   = $(wildcard $(CURDIR)/$(_COMPOSER_BIN_DIR)/twig-cs-fixer)
+_HAS_MATE            = $(wildcard $(CURDIR)/$(_COMPOSER_BIN_DIR)/mate)
 _HAS_JS              = $(wildcard $(CURDIR)/package.json)
-_HAS_BUN_INSPECT     = $(wildcard $(CURDIR)/node_modules/.bin/node-modules-inspector)
+_HAS_BUN             = $(and $(_HAS_JS),$(filter bun,$(_JS_PACKAGE_MANAGER)))
+_HAS_BUN_INSPECT     = $(and $(_HAS_BUN),$(wildcard $(CURDIR)/node_modules/.bin/node-modules-inspector))
 _HAS_COMMITLINT      = $(wildcard $(CURDIR)/node_modules/.bin/commitlint)
 _HAS_ESLINT          = $(wildcard $(CURDIR)/node_modules/.bin/eslint)
 _HAS_ESLINT_INSPECT  = $(and $(wildcard $(CURDIR)/node_modules/.bin/eslint-config-inspector),$(if $(_IS_ESLINT_INSPECT_SERVED),$(filter $(NODE_SERVICE),$(_COMPOSE_SERVICES)),1))
@@ -853,9 +1252,33 @@ _HAS_TYPESCRIPT      = $(wildcard $(CURDIR)/node_modules/.bin/tsc)
 _HAS_VITEST          = $(and $(wildcard $(CURDIR)/node_modules/.bin/vitest),$(wildcard $(CURDIR)/node_modules/vite/package.json))
 _HAS_HADOLINT       := $(if $(_IS_DETECTED_BY_PARENT),$(_HAS_HADOLINT),$(and $(_HADOLINT_FILES),$(call _is_tool_available,hadolint,$(HADOLINT_SERVICE))))
 _HAS_ACTIONLINT     := $(if $(_IS_DETECTED_BY_PARENT),$(_HAS_ACTIONLINT),$(and $(_ACTIONLINT_FILES),$(call _is_tool_available,actionlint,$(ACTIONLINT_SERVICE))))
+_HAS_SHELLCHECK     := $(if $(_IS_DETECTED_BY_PARENT),$(_HAS_SHELLCHECK),$(and $(call _is_tool_available,shellcheck,$(SHELLCHECK_SERVICE)),$(if $(or $(_SHELL_NAMED_FILES),$(_SHELLCHECK_PAGES),$(_SHELLCHECK_FILES)),1)))
 _HAS_COMPOSER_AUDIT  = $(and $(_HAS_PHP),$(wildcard $(CURDIR)/composer.lock))
-_HAS_BUN_AUDIT       = $(and $(_HAS_JS),$(wildcard $(CURDIR)/bun.lock))
+_HAS_BUN_AUDIT       = $(and $(_HAS_BUN),$(wildcard $(CURDIR)/bun.lock))
+_HAS_BUN_BUILD       = $(and $(_HAS_BUN),$(filter 1,$(word 3,$(_MANIFEST_FACTS))))
+_HAS_ASSET_MAPPER    = $(and $(_HAS_PHP),$(wildcard $(CURDIR)/$(_COMPOSER_VENDOR_DIR)/symfony/asset-mapper))
+_HAS_SYMFONY         = $(and $(_HAS_PHP),$(wildcard $(CURDIR)/$(_COMPOSER_VENDOR_DIR)/symfony/http-kernel))
 _HAS_AUDIT           = $(or $(_HAS_COMPOSER_AUDIT),$(_HAS_BUN_AUDIT))
+
+_JS_PACKAGE_MANAGER = $(or \
+	$(filter bun npm pnpm yarn,$(word 4,$(_MANIFEST_FACTS))), \
+	$(if $(wildcard $(CURDIR)/bun.lock $(CURDIR)/bun.lockb),bun), \
+	$(if $(wildcard $(CURDIR)/yarn.lock),yarn), \
+	$(if $(wildcard $(CURDIR)/pnpm-lock.yaml),pnpm), \
+	$(if $(wildcard $(CURDIR)/package-lock.json),npm), \
+	bun \
+)
+
+_DOTENV_PATHS := $(if $(_DOTENV_BASE),$(wildcard $(_DOTENV_BASE) $(_DOTENV_BASE).local $(foreach \
+	STAGE,$(DOTENV_STAGES),$(_DOTENV_BASE).$(STAGE) $(_DOTENV_BASE).$(STAGE).local)))
+
+_DOTENV_FEATURES := $(if $(_IS_DETECTED_BY_PARENT),$(_DOTENV_FEATURES),$(if $(_DOTENV_PATHS),$(shell $(AWK) ' \
+	/^[\t ]*(export[\t ]+)?DEPLOY_HOSTS=./ { has_deploy = 1 } \
+	/^[\t ]*(export[\t ]+)?CADDY_SITE_[0-9A-Z_]+=./ { has_sites = 1 } \
+	END { if (has_deploy) print "deploy"; if (has_sites) print "sites" }' $(_DOTENV_PATHS))))
+
+_HAS_DEPLOY = $(filter deploy,$(_DOTENV_FEATURES))
+_HAS_SITES  = $(filter sites,$(_DOTENV_FEATURES))
 
 _HAS_VITEST_COVERAGE = $(firstword $(wildcard \
 	$(CURDIR)/node_modules/@vitest/coverage-v8 \
@@ -866,11 +1289,11 @@ _HAS_SEMGREP := $(strip $(if $(_IS_DETECTED_BY_PARENT),$(_HAS_SEMGREP),$(if $(_H
 	$(filter $(SEMGREP_SERVICE),$(_COMPOSE_SERVICES)), \
 	$(call _is_on_path,semgrep))))
 
-_TRACKED_EXTENSIONS := $(sort $(suffix $(_TRACKED_FILES)))
+_PROJECT_EXTENSIONS := $(sort $(suffix $(_PROJECT_FILES)))
 _TESTS_DIRECTORY    := $(wildcard $(CURDIR)/tests)
 
 #**
-#* The value it is given when this project tracks a file the extensions name, or when git cannot say.
+#* The value it is given when this project holds a file the extensions name, or when git cannot say.
 #*
 #* parameters:
 #*   value: list<string>
@@ -878,8 +1301,8 @@ _TESTS_DIRECTORY    := $(wildcard $(CURDIR)/tests)
 #*
 #* returns: list<string>
 #*
-define _when_tracked
-$(if $(_TRACKED_EXTENSIONS),$(if $(filter $(addprefix .,$2),$(_TRACKED_EXTENSIONS)),$1),$1)
+define _when_in_project
+$(if $(_PROJECT_EXTENSIONS),$(if $(filter $(addprefix .,$2),$(_PROJECT_EXTENSIONS)),$1),$1)
 endef
 
 #**
@@ -906,7 +1329,7 @@ endef
 #* returns: string
 #*
 define _get_tracked_tool
-$(if $2,$(call _when_tracked,$1,$(or $($3),$(_$3))))
+$(if $2,$(call _when_in_project,$1,$(or $($3),$(_$3))))
 endef
 
 _PHP_EXTENSIONS           := php
@@ -945,10 +1368,12 @@ _TYPESCRIPT_NAME    := $(call _get_tracked_tool,typescript,$(and $(_HAS_JS),$(_H
 _VITEST_NAME        := $(if $(_TESTS_DIRECTORY),$(call _get_tracked_tool,vitest,$(and $(_HAS_JS),$(_HAS_VITEST)),VITEST_EXTENSIONS))
 _HADOLINT_NAME      := $(if $(_HAS_HADOLINT),hadolint)
 _ACTIONLINT_NAME    := $(if $(_HAS_ACTIONLINT),actionlint)
+_SHELLCHECK_NAME    := $(if $(_HAS_SHELLCHECK),shellcheck)
 _SEMGREP_NAME       := $(if $(_HAS_SEMGREP),semgrep)
 
 _FIXER_NAMES := $(strip \
 	$(_RECTOR_NAME) \
+	$(_PHPSTAN_NAME) \
 	$(_PHP_CS_FIXER_NAME) \
 	$(_TWIG_CS_FIXER_NAME) \
 	$(_ESLINT_NAME) \
@@ -957,11 +1382,11 @@ _FIXER_NAMES := $(strip \
 )
 
 _ANALYZER_NAMES := $(strip \
-	$(_PHPSTAN_NAME) \
 	$(_COMMITLINT_NAME) \
 	$(_TYPESCRIPT_NAME) \
 	$(_HADOLINT_NAME) \
 	$(_ACTIONLINT_NAME) \
+	$(_SHELLCHECK_NAME) \
 	$(_SEMGREP_NAME) \
 )
 
@@ -976,12 +1401,13 @@ _GROUP_NAMES := $(strip \
 	$(_TYPESCRIPT_NAME) \
 	$(_HADOLINT_NAME) \
 	$(_ACTIONLINT_NAME) \
+	$(_SHELLCHECK_NAME) \
 	$(_SEMGREP_NAME) \
 )
 
 _TEST_NAMES      := $(strip $(_PHPUNIT_NAME) $(_VITEST_NAME))
 _COVERAGE_NAMES  := $(strip $(_PHPUNIT_NAME) $(if $(_HAS_VITEST_COVERAGE),$(_VITEST_NAME)))
-_PACK_NAMES      := $(strip $(if $(_HAS_PHP),composer-pack) $(if $(_HAS_JS),bun-pack))
+_PACK_NAMES      := $(strip $(if $(_HAS_PHP),composer-pack) $(if $(_HAS_BUN),bun-pack))
 _HAS_CHECK       := $(or $(_FIXER_NAMES),$(_ANALYZER_NAMES),$(CHECK_TARGETS))
 _HAS_FIX         := $(or $(_FIXER_NAMES),$(FIX_TARGETS))
 _HAS_GROUP       := $(or $(_GROUP_NAMES),$(GROUP_TARGETS))
@@ -989,16 +1415,21 @@ _HAS_TEST        := $(or $(_TEST_NAMES),$(TEST_TARGETS))
 _HAS_TEST_UPDATE := $(_TEST_NAMES)
 _HAS_COVERAGE    := $(_COVERAGE_NAMES)
 _HAS_CI          := $(or $(_HAS_CHECK),$(_HAS_AUDIT),$(_HAS_TEST),$(CI_TARGETS))
+_HAS_DIST        := $(or $(_HAS_ASSET_MAPPER),$(_HAS_BUN_BUILD),$(DIST_TARGETS))
 
 export _BRNSHKR_DETECTED_IN := $(CURDIR)
 export _COMPOSE_SERVICES
 export _DETECTED_EDITOR
+export _DOTENV_DEFAULT_FALLBACKS
+export _DOTENV_FEATURES
 export _HAS_ACTIONLINT
 export _HAS_DOCKER
 export _HAS_HADOLINT
 export _HAS_SEMGREP
+export _HAS_SHELLCHECK
 export _SERVICE_DIRECTORY
 export _SERVICE_IMAGE
+export _TOOL_SERVICE
 
 _ENABLED_FEATURES = $(foreach VARIABLE,$(filter _HAS_%,$(.VARIABLES)),$(if $($(VARIABLE)),$(VARIABLE)))
 
@@ -1007,9 +1438,33 @@ _ENABLED_FEATURES = $(foreach VARIABLE,$(filter _HAS_%,$(.VARIABLES)),$(if $($(V
 _TARGET_SOURCES := $(shell $(AWK) -v _PREFIX='$(_TARGET_PREFIX)' -v _CURDIR='$(CURDIR)' \
 	-v _ENABLED_FEATURES=' $(_ENABLED_FEATURES) ' \
 	'function does_path_exist(path,    line, does_exist) { does_exist = (getline line < path) >= 0; close(path); return does_exist } \
+	function get_environments(text) { \
+		if (!match(text, /\043(v+&)?env=[A-Za-z0-9_.|-]+/)) return ""; \
+		text = substr(text, RSTART, RLENGTH); \
+		sub(/^[^=]*=/, "", text); \
+		return text \
+	} \
+	FNR == 1 { scope_depth = -1 } \
 	/^define[[:space:]]/ { is_in_define = 1; next } \
 	/^endef([[:space:]]|$$)/ { is_in_define = 0; next } \
-	is_in_define { next } \
+	is_in_define || /^\t/ || !NF { next } \
+	/^\043--+v*!/ { next } \
+	/^\043--+/ { \
+		match($$0, /^\043-+/); \
+		scope_depth = RLENGTH - 3; \
+		scope_environments[scope_depth] = substr($$0, RLENGTH + 1) ~ /^(v+&)?env=/ ? get_environments("\043" substr($$0, RLENGTH + 1)) : ""; \
+		if (scope_environments[scope_depth] == "" && scope_depth > 0) scope_environments[scope_depth] = scope_environments[scope_depth - 1]; \
+		next \
+	} \
+	/^[A-Za-z0-9_.-]+([ \t]+[A-Za-z0-9_.-]+)*:([^=]|$$)/ { \
+		environments = get_environments($$0); \
+		if (environments == "" && scope_depth >= 0) environments = scope_environments[scope_depth]; \
+		if (environments != "") { \
+			count = split(substr($$0, 1, index($$0, ":") - 1), names, /[ \t]+/); \
+			for (i = 1; i <= count; i += 1) \
+				if (names[i] != "" && names[i] !~ /^[._]/ && !(names[i] in seen_names)) { seen_names[names[i]] = 1; printf "!env|%s=%s ", names[i], environments } \
+		} \
+	} \
 	/^ifneq/ && index($$0, "wildcard") { \
 		depth += 1; \
 		if (!skip) { \
@@ -1052,45 +1507,15 @@ _TARGET_SOURCES := $(shell $(AWK) -v _PREFIX='$(_TARGET_PREFIX)' -v _CURDIR='$(C
 	$(MAKEFILE_LIST) \
 )
 
-_BARE_EXPORTS   := $(patsubst !export|%,%,$(filter !export|%,$(_TARGET_SOURCES)))
-_TARGET_SOURCES := $(filter-out !export|%,$(_TARGET_SOURCES))
+_BARE_EXPORTS        := $(patsubst !export|%,%,$(filter !export|%,$(_TARGET_SOURCES)))
+_ENVIRONMENT_TARGETS := $(patsubst !env|%,%,$(filter !env|%,$(_TARGET_SOURCES)))
+_TARGET_SOURCES      := $(filter-out !export|% !env|%,$(_TARGET_SOURCES))
 
 ifneq ($(_BARE_EXPORTS),)
 $(error [$(_LABEL)] `$(call _mask_control_characters,$(firstword $(_BARE_EXPORTS)),$(_CONTROL_CHARACTERS))` exports every variable. Export each one by name instead)
 endif
 
 _TARGET_FILES := $(foreach SOURCE,$(_TARGET_SOURCES),$(firstword $(subst :, ,$(SOURCE))))
-
-define _ENVIRONMENT_TARGETS_AWK
-function get_environments(text) { \
-	if (!match(text, /\043(v+&)?env=[A-Za-z0-9_.|-]+/)) return ""; \
-	text = substr(text, RSTART, RLENGTH); \
-	sub(/^[^=]*=/, "", text); \
-	return text \
-} \
-FNR == 1 { scope_depth = -1 } \
-/^define[[:space:]]/ { is_in_define = 1; next } \
-/^endef([[:space:]]|$$)/ { is_in_define = 0; next } \
-is_in_define { next } \
-/^\043--+v*!/ { next } \
-/^\043--+/ { \
-	match($$0, /^\043-+/); \
-	scope_depth = RLENGTH - 3; \
-	scope_environments[scope_depth] = substr($$0, RLENGTH + 1) ~ /^(v+&)?env=/ ? get_environments("\043" substr($$0, RLENGTH + 1)) : ""; \
-	if (scope_environments[scope_depth] == "" && scope_depth > 0) scope_environments[scope_depth] = scope_environments[scope_depth - 1]; \
-	next \
-} \
-/^[A-Za-z0-9_.-]+([ \t]+[A-Za-z0-9_.-]+)*:([^=]|$$)/ { \
-	environments = get_environments($$0); \
-	if (environments == "" && scope_depth >= 0) environments = scope_environments[scope_depth]; \
-	if (environments == "") next; \
-	count = split(substr($$0, 1, index($$0, ":") - 1), names, /[ \t]+/); \
-	for (i = 1; i <= count; i += 1) \
-		if (names[i] != "" && names[i] !~ /^[._]/ && !(names[i] in seen_names)) { seen_names[names[i]] = 1; printf "%s=%s ", names[i], environments } \
-}
-endef
-
-_ENVIRONMENT_TARGETS := $(shell $(AWK) '$(_ENVIRONMENT_TARGETS_AWK)' $(MAKEFILE_LIST))
 
 #**
 #* Refuses a target outside the environments its help marker names.
@@ -1106,16 +1531,16 @@ $1: | _$(_TARGET_PREFIX)environment-gate-$1
 .PHONY: _$(_TARGET_PREFIX)environment-gate-$1
 _$(_TARGET_PREFIX)environment-gate-$1:
 	@case '|$2|' in *'|$$(_CURRENT_ENV)|'*) ;; *) \
-		$$(call log,`%s` is not available in `%s`.,$$(COLOR_ERROR),'$1' '$$(_CURRENT_ENV)') >&2; \
-		$$(call log,Run it with %s.,$$(COLOR_NOTICE),$$(call _quoted,$$(call _join_as_quoted_list,$$(addprefix $$(DOTENV_ENV_KEY)=,$(subst |, ,$2)),disjunction))) >&2; \
+		$$(call log,`%s` is not available in `%s`.,$$(COLOR_ERROR),'$1' '$$(_CURRENT_ENV)'); \
+		$$(call log,Run it with %s.,$$(COLOR_NOTICE),$$(call _quoted,$$(call _join_as_quoted_list,$$(addprefix $$(DOTENV_ENV_KEY)=,$(subst |, ,$2)),disjunction))); \
 		exit $$(BRNSHKR_CONFIG_ERROR_CODE);; esac
 endef
 
 $(foreach ENVIRONMENT_TARGET,$(_ENVIRONMENT_TARGETS),$(eval $(call _environment_gate,$(firstword $(subst =, ,$(ENVIRONMENT_TARGET))),$(lastword $(subst =, ,$(ENVIRONMENT_TARGET))))))
-_TARGET_LINKS := $(subst |,=,$(patsubst @%,%,$(_TARGET_SOURCES)))
+export _TARGET_LINKS := $(subst |,=,$(patsubst @%,%,$(_TARGET_SOURCES)))
 
 ifeq ($(_TARGET_SOURCES),) # awk
-$(error [$(_LABEL)] `$(AWK)` found no targets, so it is missing or is not an awk)
+$(error [$(_LABEL)] `$(AWK)` found no targets. It is missing or no awk)
 endif # /awk
 
 #**
@@ -1253,6 +1678,8 @@ _NAME_GOALS        := $(if $(_NAMING_GOAL),$(filter-out $(_FIRST_GOAL),$(MAKECMD
 _NAMED_TARGETS     := $(filter $(foreach PAIR,$(_TARGET_NAMES),$(lastword $(subst =, ,$(PAIR)))),$(_NAME_GOALS))
 _NAMED_OWN_TARGETS := $(strip $(foreach GOAL,$(_NAME_GOALS),$(filter $(_CONSUMER_TARGETS),$(GOAL))))
 
+$(if $(_IS_ANNOUNCING),$(foreach GOAL,$(filter $(_ALL_TARGETS),$(MAKECMDGOALS)),$(eval $(GOAL): _ANNOUNCED_GOAL := $(GOAL))))
+
 TARGET := $(firstword $(filter $(_ALL_TARGETS),$(if $(_NAMING_GOAL),$(_FIRST_GOAL),$(_PASSTHROUGH_LEAD))))#~~ the first target of this run
 ARG1    = $(call _shell_quoted,$(word 1,$(_ARGS)))#~~ the running target's first argument, and so on to `ARG9`
 ARG2    = $(call _shell_quoted,$(word 2,$(_ARGS)))
@@ -1267,10 +1694,44 @@ ARGS    = $(call _shell_quoted,$(_ARGS))#~~ every argument the running target go
 
 _GOAL = $@
 
-_COMMAND_LINE_ARGS := $(if $(filter command line,$(origin ARGS)),$(shell \
-	for word in $(ARGS); do printf '%s\000' "$$word"; done | $(TR) ' \n\000' '\037\036 '))
+define _ARGS_AWK
+function print_word() { gsub(/ /, "\037", word); gsub(/\n/, "\036", word); printf "%s%s", separator, word; separator = " "; word = ""; is_word = 0 }
+{ text = text (NR > 1 ? "\n" : "") $$0 }
+END {
+	for (position = 1; position <= length(text); position++) {
+		character = substr(text, position, 1)
+		if (quote == "\047" && character != "\047") { word = word character; continue }
+		if (character == "\\" && position < length(text) && (quote == "" || index("$$`\"\\\n", substr(text, position + 1, 1)))) {
+			character = substr(text, ++position, 1)
+			if (character != "\n") { word = word character; is_word = 1 }
+			continue
+		}
+		if (character == "\047" || character == "\"") {
+			if (quote == "") { quote = character; is_word = 1; continue }
+			if (quote == character) { quote = ""; continue }
+		}
+		if (quote == "" && (character == " " || character == "\t" || character == "\n")) {
+			if (is_word) print_word()
+			continue
+		}
+		word = word character
+		is_word = 1
+	}
+	if (is_word) print_word()
+}
+endef
 
-_ARGS = $(strip $(if $(filter command line,$(origin ARGS)) \
+_IS_COMMAND_LINE_ARGS := $(filter command line,$(origin ARGS))
+
+_COMMAND_LINE_ARGS := $(if $(_IS_COMMAND_LINE_ARGS),$(shell \
+	printf '%b' $(_QUOTE)$(subst $(_QUOTE),$(_QUOTE)\$(_QUOTE)$(_QUOTE),$(subst $(_NEWLINE),\n,$(subst \,\\,$(ARGS))))$(_QUOTE) \
+		| $(AWK) $(call _quote_program,$(_ARGS_AWK))))
+
+ifneq ($(_IS_COMMAND_LINE_ARGS),) # command-line arguments
+override ARGS = $(call _shell_quoted,$(_ARGS))
+endif # /command-line arguments
+
+_ARGS = $(strip $(if $(_IS_COMMAND_LINE_ARGS) \
 	,$(_COMMAND_LINE_ARGS), \
 	$(if $(_NAMING_GOAL) \
 		,$(filter-out $(_FIRST_GOAL) --,$(_GOAL_WORDS)), \
@@ -1285,11 +1746,11 @@ _FIXER_ARGS = $(call _shell_quoted,$(call _without_dry_run,$(_ARGS)))
 _IS_DRY_RUN = $(or $(filter %-dry-run,$(_GOAL)),$(call _is_dry_run,$(_ARGS)))
 _DEBUG_FLAG = $(if $(filter %-debug,$(_GOAL)),--debug)
 
-_OPTION_VARIABLES = $(strip $(foreach NAME,$(filter -%,$(.VARIABLES)),$(if $(filter command line,$(origin $(NAME))),$(NAME))))
-_MAKE_ARGV        = $(eval _MAKE_ARGV := $$(shell { $$(TR) '\000' ' ' </proc/$$$$PPID/cmdline || $$(PS) -ww -o args= -p $$$$PPID; } 2>/dev/null))$(_MAKE_ARGV)
+_OPTION_VARIABLES  = $(strip $(foreach NAME,$(filter -%,$(.VARIABLES)),$(if $(filter command line,$(origin $(NAME))),$(NAME))))
+_MAKE_ARGV        := $(if $(_OPTION_VARIABLES),$(shell { $(TR) '\000' ' ' </proc/$$PPID/cmdline || $(PS) -ww -o args= -p $$PPID; } 2>/dev/null))
 
 _GOAL_WORDS = $(if $(and $(_OPTION_VARIABLES),$(_MAKE_ARGV)),$(foreach WORD,$(_MAKE_ARGV),$(if $(or \
-	$(filter $(WORD),$(MAKECMDGOALS)), \
+	$(filter $(patsubst ./%,%,$(WORD)),$(MAKECMDGOALS)), \
 	$(filter $(_OPTION_VARIABLES),$(firstword $(subst =, ,$(WORD))))),$(WORD))),$(MAKECMDGOALS))
 
 _TARGET_ALIAS_MAP = $(foreach PAIR,$(TARGET_ALIASES),$(lastword $(subst =, ,$(PAIR)))=$(firstword $(subst =, ,$(PAIR))))
@@ -1306,7 +1767,7 @@ _DANGLING_ALIASES := $(strip $(foreach PAIR,$(filter-out $(_MALFORMED_ALIASES),$
 	$(if $(call _get_goal,$(lastword $(subst =, ,$(PAIR)))),,$(PAIR))))
 
 ifneq ($(_TAKEN_ALIASES),) # taken
-$(error [$(_LABEL)] `$(firstword $(_TAKEN_ALIASES))` is a target, so it cannot also be an alias)
+$(error [$(_LABEL)] `$(firstword $(_TAKEN_ALIASES))` is already a target)
 endif # /taken
 
 ifneq ($(_MALFORMED_ALIASES),) # malformed
@@ -1314,12 +1775,12 @@ $(error [$(_LABEL)] `$(firstword $(_MALFORMED_ALIASES))` is not an `<alias>=<tar
 endif # /malformed
 
 ifneq ($(_DANGLING_ALIASES),) # dangling
-$(error [$(_LABEL)] `$(subst =,` aliases `,$(firstword $(_DANGLING_ALIASES)))`, which is not a target)
+$(error [$(_LABEL)] Unknown target `$(lastword $(subst =, ,$(firstword $(_DANGLING_ALIASES))))` in alias `$(firstword $(subst =, ,$(firstword $(_DANGLING_ALIASES))))`)
 endif # /dangling
 
 _IS_JUST_PRINT = $(findstring n,$(firstword -$(MAKEFLAGS)))
 _IS_FIRST_GOAL = $(filter $@,$(firstword $(MAKECMDGOALS)))
-_UNKNOWN_ARGS  = $(if $(filter command line,$(origin ARGS)),,$(call _shell_quoted,$(filter-out $@,$(_ARGS))))
+_UNKNOWN_ARGS  = $(if $(_IS_COMMAND_LINE_ARGS),,$(call _shell_quoted,$(filter-out $@,$(_ARGS))))
 _SUGGESTED_FOR = $@
 _TARGET_GOALS  = $(filter-out _% -%,$(_ALL_TARGETS))
 _STAGE_GOALS   = $(foreach STAGE,$(DOTENV_STAGES),$(addprefix $(STAGE)-,$(_TARGET_GOALS)))
@@ -1373,10 +1834,6 @@ _SUGGESTED_VALUES = $(call _suggestions,$(sort $(_ARG_VALUES) $(_ARG_FILES)),$(_
 
 #--- common
 
-_COMMA := ,
-_QUOTE := '
-_SPACE := $(subst ,, )
-
 _PACKAGE_CONF_DIRS = $(APP_DIR)/$(_COMPOSER_VENDOR_DIR)/brnshkr/config/conf \
 	$(APP_DIR)/node_modules/@brnshkr/config/conf
 
@@ -1392,7 +1849,7 @@ _CSS_DATA_CONFIGS = $(call _when_installed,$(CURDIR)/.vscode/tailwind.css-data.j
 
 _CSS_DATA_FILES = $(sort \
 	$(foreach CONFIG,$(_CSS_DATA_CONFIGS),$(call _get_file_name,$(CONFIG))) \
-	$(foreach FILE,$(patsubst .vscode/%,%,$(filter .vscode/%.css-data.json,$(_TRACKED_FILES))),$(if \
+	$(foreach FILE,$(patsubst .vscode/%,%,$(filter .vscode/%.css-data.json,$(_PROJECT_FILES))),$(if \
 		$(findstring /,$(FILE))$(findstring ",$(FILE))$(findstring \,$(FILE)) \
 		$(findstring $(_MASKED_NEWLINE),$(FILE)),,$(FILE))) \
 )
@@ -1402,12 +1859,29 @@ _MANAGED_CONFIGS = $(CURDIR)/.gitignore| \
 	$(CURDIR)/.editorconfig|$(_BRNSHKR_CONFIG_DIR)/editorconfig.dist \
 	$(CURDIR)/.vscode/settings.json|$(_BRNSHKR_CONFIG_DIR)/vscode-settings.dist.jsonc \
 	$(CURDIR)/.vscode/extensions.json|$(_BRNSHKR_CONFIG_DIR)/vscode-extensions.dist.jsonc \
+	$(CURDIR)/.vscode/launch.json|$(_BRNSHKR_CONFIG_DIR)/launch.dist.jsonc \
+	$(if $(_HAS_AI_SETUP),$(CURDIR)/AGENTS.md| $(CURDIR)/CLAUDE.md| $(_AI_CONFIG_DIR)/claude/settings.json|$(_BRNSHKR_CONFIG_DIR)/claude-settings.dist.json) \
 	$(_CSS_DATA_CONFIGS) \
-	$(if $(wildcard $(CURDIR)/package.json),$(CURDIR)/bunfig.toml|$(or $(wildcard $(CURDIR)/$(_CONFIG_DIR)/bunfig.toml.example),$(_JS_CONFIG_DIR)/bunfig.dist.toml)) \
+	$(if $(_HAS_BUN),$(CURDIR)/bunfig.toml|$(or $(wildcard $(CURDIR)/$(_CONFIG_DIR)/bunfig.toml.example),$(_JS_CONFIG_DIR)/bunfig.dist.toml)) \
+	$(if $(wildcard $(CURDIR)/composer.json),$(CURDIR)/composer.json|) \
 	$(CURDIR)/Makefile|$(_BRNSHKR_CONFIG_DIR)/Makefile.dist
+
+_LINKED_CONFIGS += $(if $(_HAS_AI_SETUP),$(foreach ENTRY,$(_CLAUDE_ENTRIES),$(CURDIR)/.claude/$(ENTRY)|$(_AI_CONFIG_DIR)/claude/$(ENTRY)))
+
+_AI_CONFIG_DIR     = $(CURDIR)/$(_CONFIG_DIR)/ai
+_HAS_AI_SETUP      = $(or $(_IS_AI_CONFIG),$(wildcard $(_AI_CONFIG_DIR)/claude))
+_AGENT_CONFIG_PATH = $(patsubst $(CURDIR)/%,%,$(abspath $(_BRNSHKR_CONFIG_DIR)))
+
+_CLAUDE_ENTRIES = $(sort settings.json settings.local.json $(notdir $(filter-out %/skills,$(wildcard $(_AI_CONFIG_DIR)/claude/*)))) \
+	$(addprefix skills/,$(notdir $(wildcard $(_AI_CONFIG_DIR)/claude/skills/*)))
+
+_AGENT_IMPORTS = $(if $(filter 1,$(BRNSHKR_CONVENTIONS)),$(foreach TOPIC,commits code docs rigor,'@$(_AGENT_CONFIG_PATH)/ai/conventions/$(TOPIC).md  ')) \
+	'@$(_AGENT_CONFIG_PATH)/ai/make.md  '
 
 _STACK_SUFFIXES = $(if $(wildcard $(CURDIR)/package.json),js) \
 	$(if $(wildcard $(CURDIR)/composer.json),php)
+
+_CADDYFILES = $(filter Caddyfile %/Caddyfile %.caddyfile,$(_PROJECT_FILES))
 
 _EDITOR_EXTENSIONS = $(call _when_installed,'    "svelte.svelte-vscode"',node_modules/svelte)
 
@@ -1425,9 +1899,11 @@ _EDITOR_CONFIG_SETTINGS = $(if $(_CSS_DATA_FILES),'  "css.customData": [' $(fore
 _GITIGNORED_PATHS = $(foreach IGNORED_PATH,$(sort \
 	/$(_CACHE_DIR)/ \
 	/$(_LOCAL_DIR)/ \
-	$(if $(wildcard $(CURDIR)/.env $(CURDIR)/.env.*),/.env.local /.env.*.local) \
+	$(if $(and $(_DOTENV_BASE),$(wildcard $(_DOTENV_BASE) $(_DOTENV_BASE).*)),$(patsubst $(CURDIR)/%,/%,$(addprefix $(_DOTENV_BASE),.local .local.php .*.local))) \
 	$(if $(wildcard $(CURDIR)/package.json),/node_modules/) \
 	$(if $(wildcard $(CURDIR)/composer.json),/$(_COMPOSER_VENDOR_DIR)/) \
+	$(if $(_HAS_AI_SETUP),/.claude /CLAUDE.md /$(_CONFIG_DIR)/ai/claude/settings.local.json) \
+	$(if $(_HAS_MATE),/mate/AGENT_INSTRUCTIONS.md) \
 	$(if $(_HAS_VITEST),/.vitest/) \
 	$(call _when_installed,/build/,node_modules/svelte) \
 	$(patsubst $(APP_DIR)/%,/%,$(call _in_project,$(foreach CONFIG_PATH,$(call _unstaged,$(subst .dist.,.,$(_LAYERED_CONFIGS))),$(CONFIG_PATH) $(foreach STAGE,$(_CONFIG_STAGES),$(call _staged,$(CONFIG_PATH),$(STAGE))))))), \
@@ -1473,17 +1949,20 @@ endef
 
 _HELP_ENV_INPUTS = _EXPORTED_NAMES="$$exported_names" \
 	_HIDDEN_NAMES="_HELP_AWK _DOTENV_REPORT_AWK OLDPWD PWD SHLVL $(foreach VARIABLE_NAME,$(.VARIABLES),$(if $(filter environment,$(origin $(VARIABLE_NAME))),$(VARIABLE_NAME)))" \
-	_COMMAND_LINE_NAMES="$(_COMMAND_LINE_KEYS)"
+	_COMMAND_LINE_NAMES="$(_COMMAND_LINE_KEYS)" \
+	_ENV_FILTERS="$(_HELP_SCOPES)"
 
 _HELP_RESOLVE_INPUTS = _VARIABLE_SOURCES="$(foreach VARIABLE_NAME,$(sort $(_RESOLVED_VARIABLES)),$(if $(filter command line,$(origin $(VARIABLE_NAME))),$(VARIABLE_NAME)=cli,$(if $(filter environment%,$(origin $(VARIABLE_NAME))),$(VARIABLE_NAME)=env)))"
 _HELP_DOTENV_INPUTS  = _DOTENV_REPORT="$$($(_DOTENV_RESET)$(AWK) -v _REPORT=1 $(_DOTENV_AWK_FLAGS) "$$_DOTENV_REPORT_AWK")"
 
-_RESOLVED_VARIABLES  = $(filter $(_ASSIGNED_VARIABLES) $(_DOTENV_KEYS) $(filter-out _%,$(_COMMAND_LINE_KEYS)),$(shell $(AWK) -v _VAR_NAMES="$(.VARIABLES)" '$(_VARIABLE_NAMES_AWK)'))
-_ASSIGNED_VARIABLES  = $(shell $(AWK) '$(_ASSIGNED_VARIABLES_AWK)' $(MAKEFILE_LIST))
-_CONDITION_VARIABLES = $(shell $(AWK) '$(_CONDITION_VARIABLES_AWK)' $(MAKEFILE_LIST))
+_RESOLVED_VARIABLES  = $(filter $(_ASSIGNED_VARIABLES) $(_DOTENV_KEYS) $(filter-out _%,$(_COMMAND_LINE_KEYS)),$(shell $(AWK) -v _VAR_NAMES="$(.VARIABLES)" $(call _quote_program,$(_VARIABLE_NAMES_AWK))))
+_ASSIGNED_VARIABLES  = $(shell $(AWK) $(call _quote_program,$(_ASSIGNED_VARIABLES_AWK)) $(MAKEFILE_LIST))
+_CONDITION_VARIABLES = $(shell $(AWK) $(call _quote_program,$(_CONDITION_VARIABLES_AWK)) $(MAKEFILE_LIST))
 
-$(call _target,help): #~~ shows this help, narrowed by scope, widened by `v` to `vvv`
-	$(TRACE_PREFIX)[ -t 1 ] && terminal_width="$${COLUMNS:-$$( ($(TPUT) cols || $(STTY) size) 2>/dev/null </dev/tty)}"; $(if $(_HAS_ENV_ARGUMENT),exported_names=$$($(ENV_BIN) | $(AWK) -F= '/^[A-Za-z_][A-Za-z0-9_]*=/ { print $$1 }'); )$(call _make_vars_as_env,$(_HELP_VARIABLES)) \
+$(call _target,help): export _HELP_AWK          = $(_HELP_AWK_SOURCE)
+$(call _target,help): export _DOTENV_REPORT_AWK = $(_DOTENV_AWK)
+$(call _target,help): #~~ shows this help, narrowed by scope, widened by `v` to `vvv`, in a pager on a terminal
+	$(TRACE_PREFIX)[ -t 1 ] && terminal_width="$${COLUMNS:-$$( ($(TPUT) cols || $(STTY) size) 2>/dev/null </dev/tty)}"; $(if $(_HAS_ENV_ARGUMENT),exported_names=$$($(ENV_BIN) | $(AWK) -F= '/^[A-Za-z_][A-Za-z0-9_]*=/ { print $$1 }'); )render_help() { $(call _make_vars_as_env,$(_HELP_VARIABLES)) \
 		$(if $(_HAS_ENV_ARGUMENT),$(_HELP_ENV_INPUTS)) \
 		$(if $(_HAS_RESOLVE_ARGUMENT),$(_HELP_RESOLVE_INPUTS)) \
 		$(if $(or $(_HAS_ENV_ARGUMENT),$(_HAS_RESOLVE_ARGUMENT)),$(_HELP_DOTENV_INPUTS)) \
@@ -1494,18 +1973,56 @@ $(call _target,help): #~~ shows this help, narrowed by scope, widened by `v` to 
 		_HEADER_TITLE="$(if $(or $(PACKAGE),$(VERSION)),$$(printf '%b' '$(call text,$(if $(PACKAGE),@@brnshkr-package@@)$(if $(and $(PACKAGE),$(VERSION)), )$(if $(VERSION),($(strip $(VERSION)))),$(COLOR_TITLE))'),)" \
 		_HEADER_PACKAGE="$(PACKAGE)" \
 		_HEADER_USAGE="$$(printf '%b' '$(call text,Usage:,$(COLOR_SECTION_LABEL))\n  $(call text,make,$(COLOR_USAGE_PROGRAM)) $(call text,<command> [--] [arguments],$(COLOR_USAGE_ARGUMENTS))')" \
-		_SCOPES="$(subst .,/,$(_HELP_SCOPES))" \
+		_SCOPES="$(if $(_HAS_ENV_ARGUMENT),,$(subst .,/,$(_HELP_SCOPES)))" \
 		_HAS_LIST_SCOPES_ARGUMENT="$(_HAS_LIST_SCOPES_ARGUMENT)" \
 		_HAS_RESOLVE_ARGUMENT="$(_HAS_RESOLVE_ARGUMENT)" \
 		_HAS_ENV_ARGUMENT="$(_HAS_ENV_ARGUMENT)" \
 		_INLINE_CODE_OPEN="$$(printf '%b' '$(call _ansi,$(COLOR_INLINE_CODE))')" \
+		_ENTRY_OPEN="$$(printf '%b' '$(call _ansi,$(COLOR_ENTRY))')" \
 		_INLINE_CODE_CLOSE="$$(printf '%b' '$(_ANSI_RESET)$(call _ansi,$(COLOR_DESCRIPTION))')" \
 		_VERBOSITY="$(or $(V),$(_HELP_VERBOSITY))" \
 		_CURRENT_ENV="$(_CURRENT_ENV)" \
-		_COLUMNS="$$terminal_width" \
+		_COLUMNS="$$1" \
 		LC_ALL=C \
 		$(AWK) "$$_HELP_AWK" \
-		$(MAKEFILE_LIST)
+		$(MAKEFILE_LIST); \
+	}; \
+	if [ -z '$(_IS_CI)' ] && [ -t 0 ] && [ -t 1 ] && terminal_size=$$($(STTY) size </dev/tty 2>/dev/null) \
+		&& set -- $$terminal_size && [ "$${1:-0}" -gt 1 ]; then \
+		help_file="$$($(MKTEMP))" || exit $(BRNSHKR_CONFIG_ERROR_CODE); \
+		render_help "$$2" >"$$help_file"; \
+		line_count=$$(($$(wc -l <"$$help_file"))); \
+		if [ "$$line_count" -lt "$$1" ] || [ "$${TERM:-dumb}" = dumb ] \
+			|| ! command -v $(firstword $(LESS_BIN)) >/dev/null 2>&1; then \
+			$(CAT) "$$help_file"; \
+		else \
+			saved_settings=$$($(STTY) -g </dev/tty); \
+			trap 'is_resized=1' WINCH; \
+			while :; do \
+				is_resized=; \
+				$(LESS_BIN) -R -Ps"[$(_LABEL)] make $(call _target,help) line %lt/$$line_count?e (END). (press h for help or q to quit)" \
+					<"$$help_file" & \
+				pager_pid=$$!; \
+				wait "$$pager_pid"; \
+				pager_status=$$?; \
+				if [ -z "$$is_resized" ]; then \
+					[ "$$pager_status" -eq 0 ] || $(CAT) "$$help_file"; \
+					break; \
+				fi; \
+				kill "$$pager_pid" 2>/dev/null || break; \
+				wait "$$pager_pid"; \
+				$(STTY) "$$saved_settings" </dev/tty; \
+				terminal_size=$$($(STTY) size </dev/tty); \
+				set -- $$terminal_size; \
+				render_help "$$2" >"$$help_file"; \
+				line_count=$$(($$(wc -l <"$$help_file"))); \
+			done; \
+			trap - WINCH; \
+		fi; \
+		$(RM) -f "$$help_file"; \
+	else \
+		render_help "$$terminal_width"; \
+	fi
 
 $(call _target,list-scopes) \
 	$(call _target,ls) \
@@ -1533,10 +2050,10 @@ CHECK_TARGETS ?= #v #~~ this project's own targets, run by `check`
 
 ifneq ($(_HAS_CHECK),)
 $(call _target,check): #~~ lints and analyzes everything without writing
-	$(DEBUG_PREFIX)$(call _run_summarized,$(_DRY_RUNS) $(_ANALYZERS) $(CHECK_TARGETS))
+	+$(DEBUG_PREFIX)$(call _run_summarized,$(_DRY_RUNS) $(_ANALYZERS) $(CHECK_TARGETS))
 endif
 
-_FIX_ORDER := rector+php-cs-fixer \
+_FIX_ORDER := rector+phpstan+php-cs-fixer \
 	twig-cs-fixer \
 	eslint+stylelint+markdownlint
 
@@ -1564,20 +2081,31 @@ $(foreach CHAIN,$(_FIX_ORDER),$(eval $(call _order_fixers,$(filter $(MAKECMDGOAL
 GROUP_TARGETS ?= #v #~~ this project's own targets, run by `group`
 
 ifneq ($(_HAS_GROUP),)
+$(_GROUPS): export _GROUP_AWK = $(_GROUP_AWK_SOURCE)
 $(call _target,group): #~~ counts every tool's findings by identifier
 	$(DEBUG_PREFIX)$(MAKE) $(_VERB_FLAGS) $(_GROUPS) $(GROUP_TARGETS)
 endif
 
+_QUALITY_TARGET = $(if $(and $(filter 1,$(words $(_QUALITY_TOOL))),$(filter $(_QUALITY_TOOL),$(_GROUP_NAMES))),$(_QUALITY_TOOL)$(if \
+	$(_IS_QUALITY_GROUPED),-group,$(if $(and $(_IS_QUALITY_DRY_RUN),$(filter $(_QUALITY_TOOL),$(_FIXER_NAMES))),-dry-run)))
+
+_$(_TARGET_PREFIX)quality: $(if $(_QUALITY_TARGET),$(call _target,$(_QUALITY_TARGET)))
+	$(TRACE_PREFIX)$(if $(_QUALITY_TARGET),:,{ \
+		$(call log,Unknown tool `%s`.,$(COLOR_ERROR),$(call _quoted,$(_QUALITY_TOOL))); \
+		$(if $(_GROUP_NAMES),$(call log,Try %s.,$(COLOR_NOTICE),$(call _quoted,$(call _join_as_quoted_list,$(_GROUP_NAMES),disjunction)),no-autolink),$(call log,No quality tool is installed.,$(COLOR_NOTICE))); \
+		exit $(BRNSHKR_CONFIG_ERROR_CODE); \
+	})
+
 ifneq ($(_HAS_AUDIT),)
 $(call _target,audit): #~~ checks locked dependencies for known vulnerabilities
-	$(DEBUG_PREFIX)$(call _run_summarized,$(_AUDITS))
+	+$(DEBUG_PREFIX)$(call _run_summarized,$(_AUDITS))
 endif
 
 TEST_TARGETS ?= #v #~~ this project's own targets, run by `test`
 
 ifneq ($(_HAS_TEST),)
 $(call _target,test): #~~ runs the tests of every stack this project has
-	$(DEBUG_PREFIX)$(call _run_summarized,$(_TESTS) $(TEST_TARGETS))
+	+$(DEBUG_PREFIX)$(call _run_summarized,$(_TESTS) $(TEST_TARGETS))
 endif
 
 ifneq ($(_HAS_TEST_UPDATE),)
@@ -1591,15 +2119,15 @@ $(call _target,coverage): #~~ runs the tests and fails below the minimum coverag
 endif
 
 TEST_MATRIX           ?= #v #~~ rows of images and dependency constraints `test-matrix` runs
-TEST_MATRIX_IMAGE_KEY ?= FORGE_IMAGE#vv #~~ variable naming the image the Compose file runs
+TEST_MATRIX_IMAGE_KEY ?= $(if $(filter cli-chromium %-cli-chromium,$(_SERVICE_TAG)),FORGE_CLI_CHROMIUM_IMAGE,$(if $(filter $(CLI_SERVICE),$(_TOOL_SERVICE)),FORGE_CLI_IMAGE,FORGE_APP_DEV_IMAGE))#vv #~~ variable naming the image the Compose file runs
 
 _MATRIX_PROJECT    = $(or $(COMPOSE_PROJECT_NAME),$(notdir $(CURDIR)))-matrix
-_MATRIX_BACKUP_DIR = $(CURDIR)/$(_CACHE_DIR)/test-matrix.cache
+_MATRIX_BACKUP_DIR = $(CURDIR)/$(_BRNSHKR_CACHE_DIR)/test-matrix.cache
 _MATRIX_SETTINGS   = COMPOSE_PROJECT_NAME='$(_MATRIX_PROJECT)' APP_SERVICE_MODE=run $${reference:+$(TEST_MATRIX_IMAGE_KEY)="$$reference"}
 _MATRIX_MAKE       = $(MAKE) $(_VERB_FLAGS) --no-print-directory CI_SUMMARY_FILE= $(_MATRIX_SETTINGS)
 
 _MATRIX_INSTALLS = $(if $(wildcard $(CURDIR)/composer.json),_$(_TARGET_PREFIX)composer-install) \
-	$(if $(wildcard $(CURDIR)/package.json),_$(_TARGET_PREFIX)bun-install)
+	$(if $(_HAS_BUN),_$(_TARGET_PREFIX)bun-install)
 
 _MATRIX_MANIFESTS = $(notdir $(wildcard \
 	$(CURDIR)/composer.json \
@@ -1613,7 +2141,7 @@ $(call _target,test-matrix): #~~ runs the tests once per `TEST_MATRIX` row #vv
 	$(DEBUG_PREFIX)set -f; \
 	report_error() { \
 		format="$$1"; shift; \
-		printf '$(call text,[$(_LABEL)],$(COLOR_ERROR)) '"$$format"'\n' "$$@" | $(call _render_inline_code,print,yes) >&2; \
+		printf '$(call text,[$(_LABEL)],$(COLOR_ERROR)) '"$$format"'\n' "$$@" | $(call _render_inline_code,newline,yes) >&2; \
 	}; \
 	refuse_row() { \
 		report_error "$$@"; \
@@ -1628,7 +2156,7 @@ $(call _target,test-matrix): #~~ runs the tests once per `TEST_MATRIX` row #vv
 				*\[?*\]) \
 				;; \
 				*) \
-					refuse_row '`%s` is no field, write `name[value]`.' "$$field" \
+					refuse_row '`%s` is no field. Write `name[value]`.' "$$field" \
 				;; \
 			esac; \
 			case "$$seen_fields" in \
@@ -1644,7 +2172,7 @@ $(call _target,test-matrix): #~~ runs the tests once per `TEST_MATRIX` row #vv
 				tag) \
 					case "$$value" in \
 						*[:/@]*) \
-							refuse_row '`%s` is no tag, drop its `:`, `/` or `@`.' "$$value" \
+							refuse_row '`%s` is no tag. Drop its `:`, `/`, or `@`.' "$$value" \
 						;; \
 					esac; \
 					tag_field="$$value" \
@@ -1656,16 +2184,16 @@ $(call _target,test-matrix): #~~ runs the tests once per `TEST_MATRIX` row #vv
 					bun_entries="$$value" \
 				;; \
 				*) \
-					refuse_row '`%s[…]` is no matrix field, use `image`, `tag`, `composer` or `bun`.' "$$name" \
+					refuse_row '`%s[…]` is no matrix field. Use `image`, `tag`, `composer`, or `bun`.' "$$name" \
 				;; \
 			esac; \
 		done; \
 		if [ -n "$$image_field$$tag_field" ]; then \
-			$(if $(TEST_MATRIX_IMAGE_KEY),,refuse_row '`%s` needs `TEST_MATRIX_IMAGE_KEY`$(_COMMA) set it to the variable the Compose file reads the image from.' "$$row";) \
+			$(if $(TEST_MATRIX_IMAGE_KEY),,refuse_row '`%s` needs `TEST_MATRIX_IMAGE_KEY`. Set it to the variable the Compose file reads the image from.' "$$row";) \
 			image='$(or $($(TEST_MATRIX_IMAGE_KEY)),$(filter-out -,$(_SERVICE_IMAGE)))'; image="$${image%@*}"; tag="$${image##*:}"; \
 			case "$${image_field##*/}" in \
 				*:*|*@*) \
-					[ -z "$$tag_field" ] || refuse_row '`tag[%s]` contradicts `image[%s]`, which carries its own tag.' "$$tag_field" "$$image_field"; \
+					[ -z "$$tag_field" ] || refuse_row '`tag[%s]` conflicts with the tag in `image[%s]`.' "$$tag_field" "$$image_field"; \
 					reference="$$image_field" \
 				;; \
 				*) \
@@ -1714,7 +2242,7 @@ $(call _target,test-matrix): #~~ runs the tests once per `TEST_MATRIX` row #vv
 			package="$${entry%:*}"; constraint="$${entry##*:}"; \
 			case "$$entry" in \
 				'*':*|*:lowest) \
-					refuse_row '`%s` needs a lower bound, since Bun resolves no lowest versions.' "$$entry" \
+					refuse_row '`%s` needs a lower bound. Bun resolves no lowest versions.' "$$entry" \
 				;; \
 				?*:?*) \
 				;; \
@@ -1735,7 +2263,7 @@ $(call _target,test-matrix): #~~ runs the tests once per `TEST_MATRIX` row #vv
 			&& $(MAKE) $(_VERB_FLAGS) --no-print-directory $(_MATRIX_INSTALLS); \
 	}; \
 	set -- $(call _shell_quoted,$(TEST_MATRIX)); \
-	[ "$$#" -gt 0 ] || refuse_row '`TEST_MATRIX` has no rows, so `test-matrix` has nothing to run.'; \
+	[ "$$#" -gt 0 ] || refuse_row '`TEST_MATRIX` has no rows.'; \
 	repeated_row=$$(printf '%s\n' "$$@" | sort | uniq -d | head -n 1); \
 	[ -z "$$repeated_row" ] || refuse_row '`%s` is in `TEST_MATRIX` twice.' "$$repeated_row"; \
 	listed_rows=" $$* "; \
@@ -1788,8 +2316,9 @@ _CI_TARGETS = $(if $(_HAS_FIX),$(call _target,fix)) \
 	$(if $(and $(_HAS_TEST),$(TEST_MATRIX)),$(call _target,test-matrix))
 
 CI_TARGETS        ?= $(_CI_TARGETS)#vv #~~ targets `ci` runs in order
-CI_SUMMARY_FILE   ?= $(GITHUB_STEP_SUMMARY)#vv #~~ markdown file `check`, `audit`, `test` and `test-matrix` add their rows to
-_CI_LOG_URL        = $(and $(GITHUB_RUN_ID),$(GITHUB_SERVER_URL)/$(GITHUB_REPOSITORY)/actions/runs/$(GITHUB_RUN_ID))
+CI_SUMMARY_FILE   ?= $(GITHUB_STEP_SUMMARY)#vv #~~ markdown file `check`, `audit`, `test`, and `test-matrix` add their rows to
+CI_JOB_ID         ?= #vv #~~ ID of the CI job whose log a failed summary row links, e.g. GitHub's `job.check_run_id`
+_CI_LOG_URL        = $(and $(GITHUB_RUN_ID),$(GITHUB_SERVER_URL)/$(GITHUB_REPOSITORY)/actions/runs/$(GITHUB_RUN_ID)$(if $(CI_JOB_ID),/job/$(CI_JOB_ID)))
 _CI_FAILED_RESULT  = ❌$(if $(_CI_LOG_URL), [log]($(_CI_LOG_URL)))
 
 #**
@@ -1799,7 +2328,7 @@ _CI_FAILED_RESULT  = ❌$(if $(_CI_LOG_URL), [log]($(_CI_LOG_URL)))
 #*
 define _add_summary_header
 $(AWK) '/^\| Target \|/ { is_found = 1 } END { exit !is_found }' '$(CI_SUMMARY_FILE)' 2>/dev/null \
-	|| printf '| Target | Result | Time |\n| --- | --- | --- |\n' >> '$(CI_SUMMARY_FILE)'
+	|| printf '| Target | Result | Time |\n| --- | --- | --- |\n' >>'$(CI_SUMMARY_FILE)'
 endef
 
 #**
@@ -1811,7 +2340,7 @@ endef
 #* returns: string
 #*
 define _add_summary_row
-printf '| `%s` | %s | %ss |\n' $1 "$$result" "$$(($$($(DATE) +%s) - start))" >> '$(CI_SUMMARY_FILE)'
+printf '| `%s` | %s | %ss |\n' $1 "$$result" "$$(($$($(DATE) +%s) - start))" >>'$(CI_SUMMARY_FILE)'
 endef
 
 #**
@@ -1823,12 +2352,12 @@ endef
 #* returns: void
 #*
 define _run_summarized
-$(if $(CI_SUMMARY_FILE),is_failed=; \
+$(if $(if $(_IS_JUST_PRINT),,$(CI_SUMMARY_FILE)),is_failed=; \
 	$(_add_summary_header); \
 	for target in $1; do \
 		start=$$($(DATE) +%s); \
 		result='✅'; \
-		$(MAKE) $(_VERB_FLAGS) "$$target" || { result='$(_CI_FAILED_RESULT)'; is_failed=1; }; \
+		$(MAKE) $(_VERB_FLAGS) "$$target" || { status=$$?; [ "$$status" -lt 128 ] || exit "$$status"; result='$(_CI_FAILED_RESULT)'; is_failed=1; }; \
 		$(call _add_summary_row,"$$target"); \
 	done; \
 	[ -z "$$is_failed" ],$(MAKE) $(_VERB_FLAGS) $1)
@@ -1837,8 +2366,18 @@ endef
 ifneq ($(_HAS_CI),)
 $(call _target,ci): #~~ runs `CI_TARGETS`, failing at the end if any of them failed
 	$(DEBUG_PREFIX)is_failed=; $(foreach TARGET,$(CI_TARGETS), \
-		$(MAKE) $(_VERB_FLAGS) $(TARGET) || is_failed=1; \
+		$(MAKE) $(_VERB_FLAGS) $(TARGET) || { status=$$?; [ "$$status" -lt 128 ] || exit "$$status"; is_failed=1; }; \
 	) [ -z "$$is_failed" ]
+endif
+
+_DIST_TARGETS = $(if $(_HAS_ASSET_MAPPER),$(call _target,asset-map-compile)) \
+	$(if $(_HAS_BUN_BUILD),$(call _target,bun-build))
+
+DIST_TARGETS ?= $(_DIST_TARGETS)#vv #~~ targets `dist` runs in order
+
+ifneq ($(_HAS_DIST),)
+$(call _target,dist): #~~ builds what this project ships by running `DIST_TARGETS`
+	$(DEBUG_PREFIX)$(MAKE) $(_VERB_FLAGS) --no-keep-going $(DIST_TARGETS)
 endif
 
 FIXTURE_TARGETS ?= #v #~~ this project's own targets, run by `fixtures` for its tests
@@ -1869,11 +2408,11 @@ ifeq ($(TARGET),) # unknown
 	$(DEBUG_PREFIX)$(if $(_ALIAS_GOAL),exec $(MAKE) $(_MAKE_FLAGS) $(_ALIAS_GOAL) \
 		$(if $(_UNKNOWN_ARGS),-- $(_UNKNOWN_ARGS)),:)
 	$(TRACE_PREFIX)$(if $(_ALIAS_TARGET),$(if $(_ALIAS_GOAL),:,{ \
-		$(call log,`%s` aliases `%s`$(_COMMA) which is not a target.,$(COLOR_ERROR),$(call _quoted,$@) $(call _quoted,$(_ALIAS_TARGET))); \
+		$(call log,Unknown target `%s` in alias `%s`.,$(COLOR_ERROR),$(call _quoted,$(_ALIAS_TARGET)) $(call _quoted,$@)); \
 		exit $(BRNSHKR_CONFIG_ERROR_CODE); \
 	}),:)
 	$(TRACE_PREFIX)$(if $(_ALIAS_TARGET),:,$(if $(_IS_FIRST_GOAL),$(call log,Unknown command `%s`.,$(COLOR_ERROR),$(call _quoted,$@)),:))
-	$(TRACE_PREFIX)$(if $(_ALIAS_TARGET),:,$(if $(_IS_FIRST_GOAL),$(if $(_IS_JUST_PRINT),:,$(call _suggest)),:))
+	+$(TRACE_PREFIX)$(if $(_ALIAS_TARGET),:,$(if $(_IS_FIRST_GOAL),$(if $(_IS_JUST_PRINT),:,$(call _suggest)),:))
 else
 	$(TRACE_PREFIX):
 endif # /unknown
@@ -1894,7 +2433,7 @@ ifneq ($(and $(strip $(TARGET_PREFIX)),$(_COLLIDING_TARGETS)),) # collisions
 	$(TRACE_PREFIX)exit $(BRNSHKR_CONFIG_ERROR_CODE)
 endif # /collisions
 ifneq ($(_NAMED_OWN_TARGETS),) # own names
-	$(foreach NAME,$(_NAMED_OWN_TARGETS),$(TRACE_PREFIX)$(call log,`%s` is a target of this project$(_COMMA) so it cannot follow `%s`.,$(COLOR_ERROR),'$(NAME)' '$(or $(_PASSTHROUGH_GOAL),$(_FIRST_GOAL))')$(_NEWLINE))
+	$(foreach NAME,$(_NAMED_OWN_TARGETS),$(TRACE_PREFIX)$(call log,Project target `%s` cannot follow `%s`.,$(COLOR_ERROR),'$(NAME)' '$(or $(_PASSTHROUGH_GOAL),$(_FIRST_GOAL))')$(_NEWLINE))
 	$(TRACE_PREFIX)$(if $(word 2,$(_NAMED_OWN_TARGETS)), \
 		$(call log,Run them in make calls of their own$(_COMMA) or pass them as `ARGS="%s"`.,$(COLOR_NOTICE),'$(_NAMED_OWN_TARGETS)'), \
 		$(call log,Run it in a make call of its own$(_COMMA) or pass it as `ARGS=%s`.,$(COLOR_NOTICE),'$(_NAMED_OWN_TARGETS)'))
@@ -1908,8 +2447,8 @@ endif # /own names
 STARTUP_TARGETS ?= #v #~~ this project's own targets, run by `startup` after installs
 
 _STARTUP := _$(_TARGET_PREFIX)install-missing-hooks \
-	$(if $(_IS_INSTALLING),,$(if $(wildcard $(CURDIR)/composer.json),_$(_TARGET_PREFIX)composer-install) \
-	$(if $(wildcard $(CURDIR)/package.json),_$(_TARGET_PREFIX)bun-install))
+	$(if $(_IS_INSTALLING),,$(if $(_HAS_BUN),_$(_TARGET_PREFIX)bun-install) \
+	$(if $(wildcard $(CURDIR)/composer.json),_$(_TARGET_PREFIX)composer-install))
 
 $(call _target,startup): $(_STARTUP) #~~ installs everything and writes missing files
 	$(DEBUG_PREFIX)$(MAKE) $(_VERB_FLAGS) --no-keep-going $(call _target,configs)
@@ -1917,7 +2456,7 @@ $(call _target,startup): $(_STARTUP) #~~ installs everything and writes missing 
 
 $(call _target,install-hooks): #~~ installs this project's git hooks, replacing any that exist #v
 	$(TRACE_PREFIX)$(GIT) rev-parse --is-inside-work-tree >/dev/null 2>&1 || { \
-		$(call log,`install-hooks` needs a git checkout.,$(COLOR_ERROR)) >&2; \
+		$(call log,`install-hooks` needs a git checkout.,$(COLOR_ERROR)); \
 		exit $(BRNSHKR_CONFIG_ERROR_CODE); \
 	}
 	$(TRACE_PREFIX)$(call _install_git_hooks,yes)
@@ -1928,18 +2467,27 @@ _$(_TARGET_PREFIX)install-missing-hooks:
 _PINNED_CONFIG = $(filter local dist,$(CONFIG))
 _TEMPLATE_DIRS = $(_BRNSHKR_CONFIG_DIR) $(filter-out $(_BRNSHKR_CONFIG_DIR),$(wildcard $(CURDIR)/$(_COMPOSER_VENDOR_DIR)/brnshkr/config/conf $(CURDIR)/node_modules/@brnshkr/config/conf))
 
-_NAMED_CONFIGS        = $(filter-out tools t local l force f,$(_ARG_WORDS))
+_NAMED_CONFIGS        = $(filter-out tools t local l ai force f,$(_ARG_WORDS))
 _IS_FORCED_CONFIG     = $(filter force f,$(_ARG_WORDS))
 _IS_PRIVATE_CONFIG    = $(filter local l,$(_ARG_WORDS))
-_IS_TOOL_CONFIG       = $(or $(filter tools t,$(_ARG_WORDS)),$(_IS_PRIVATE_CONFIG),$(_NAMED_CONFIGS))
+_IS_AI_CONFIG         = $(filter ai,$(_ARG_WORDS))
+_IS_TOOL_CONFIG       = $(or $(filter tools t,$(_ARG_WORDS)),$(_NAMED_CONFIGS))
 _TRACKED_TOOL_CONFIGS = $(foreach CONFIG,$(_LAYERED_CONFIGS),$(call _tracked,$(CONFIG)))
 _PRIVATE_TOOL_CONFIGS = $(subst .dist.,.,$(_LAYERED_CONFIGS))
 _CONFIG_NAMES         = $(sort $(foreach CONFIG,$(_PLAIN_CONFIGS) $(_TRACKED_TOOL_CONFIGS) $(_MANAGED_CONFIGS) $(_LINKED_CONFIGS),$(call _get_short_name,$(CONFIG))))
 _CONFIG_FILES         = $(sort $(foreach CONFIG,$(_PLAIN_CONFIGS) $(_TRACKED_TOOL_CONFIGS) $(_PRIVATE_TOOL_CONFIGS) $(_MANAGED_CONFIGS) $(_LINKED_CONFIGS),$(call _get_file_name,$(CONFIG))))
 
-_CONFIGS = $(call _in_project,$(_PLAIN_CONFIGS) $(if $(_IS_TOOL_CONFIG),$(_TRACKED_TOOL_CONFIGS)) \
+_CONFIGS = $(call _in_project,$(if $(_IS_PRIVATE_CONFIG),,$(_PLAIN_CONFIGS)) $(if $(_IS_TOOL_CONFIG),$(_TRACKED_TOOL_CONFIGS)) \
 	$(if $(_IS_PRIVATE_CONFIG),$(_PRIVATE_TOOL_CONFIGS),$(foreach CONFIG,$(_PRIVATE_TOOL_CONFIGS),$(if $(filter $(call _get_file_name,$(CONFIG)),$(_NAMED_CONFIGS)),$(CONFIG)))))
 
+$(call _target,configs): _ARG_VALUES                       = $(_CONFIG_NAMES) tools t local l ai force f
+$(call _target,configs): _ARG_FILES                        = $(_CONFIG_FILES)
+$(call _target,configs): export _GITATTRIBUTES_PROGRAM     = $(_GITATTRIBUTES_PROGRAM_SOURCE)
+$(call _target,configs): export _LAYOUT_AWK                = $(_LAYOUT_AWK_SOURCE)
+$(call _target,configs): export _MANAGED_BLOCK_AWK         = $(_MANAGED_BLOCK_AWK_SOURCE)
+$(call _target,configs): export _NAME_INTERNAL_TAG_PROGRAM = $(_NAME_INTERNAL_TAG_PROGRAM_SOURCE)
+$(call _target,configs): export _PERMISSIONS_AWK           = $(_PERMISSIONS_AWK_SOURCE)
+$(call _target,configs): export _RELEASE_AGE_PROGRAM       = $(_RELEASE_AGE_PROGRAM_SOURCE)
 $(call _target,configs): #~~ writes the files this project is missing
 	$(TRACE_PREFIX)$(call _require_known_value,config)
 	$(TRACE_PREFIX)for config_path in $(call _host_path,$(call _selected_configs,$(_CONFIGS))); do \
@@ -1952,10 +2500,14 @@ $(call _target,configs): #~~ writes the files this project is missing
 		template_path="$${config_path}.example"; \
 		case "$$config_name" in \
 			*.dist.*) shipped_template_name="$$config_name"; tracked_template_name="";; \
-			*.mjs|*.php) shipped_template_name=""; tracked_template_name="";; \
+			*.mjs|*.php) shipped_template_name=""; tracked_template_name="$${config_name%.*}.dist.$${config_name##*.}"; \
+				[ ! -r "$${config_path%/*}/$$tracked_template_name" ] || tracked_template_name="";; \
 			?*.?*) shipped_template_name=""; tracked_template_name="$${config_name%.*}.dist.$${config_name##*.}";; \
 			*) shipped_template_name=""; tracked_template_name="$${config_name}.dist";; \
 		esac; \
+		project_template_path="$${config_path%/*}/$$tracked_template_name"; \
+		[ -z "$$tracked_template_name" ] || [ -r "$$template_path" ] || [ ! -r "$$project_template_path" ] \
+			|| template_path="$$project_template_path"; \
 		for directory in $(_TEMPLATE_DIRS); do \
 			[ -r "$$template_path" ] && break; \
 			for template_name in "$$shipped_template_name" "$$config_name.example" "$$tracked_template_name"; do \
@@ -1965,17 +2517,18 @@ $(call _target,configs): #~~ writes the files this project is missing
 			done; \
 		done; \
 		case "$$config_path" in */*) $(MKDIR) -p "$${config_path%/*}";; esac; \
-		if [ "$$template_path" = "$${config_path}.example" ]; then \
+		if [ "$$template_path" = "$${config_path}.example" ] || [ "$$template_path" = "$$project_template_path" ]; then \
 			$(CP) "$$template_path" "$$config_path" || exit $(BRNSHKR_CONFIG_ERROR_CODE); \
 		elif [ -r "$$template_path" ]; then \
 			$(call _write_for_layout,"$$template_path","$$config_path") || exit $(BRNSHKR_CONFIG_ERROR_CODE); \
 		else \
 			included_config_path="$${config_path%/*}/$${config_name%.*}.dist.$${config_name##*.}"; \
 			case "$$config_name" in \
-				*.mjs) printf '%s\n' "export { default } from './$${included_config_path##*/}';" > "$$config_path" \
+				*.mjs) printf '%s\n' "export { default } from './$${included_config_path##*/}';" >"$$config_path" \
 					|| exit $(BRNSHKR_CONFIG_ERROR_CODE);; \
-				*.php) printf '%s\n' '<?php' '' 'declare(strict_types=1);' '' '/**' ' * @internal' ' */' \
-					"\$$config = include __DIR__ . '/$${included_config_path##*/}';" '' 'return $$config;' > "$$config_path" \
+				*.php) printf '%s\n' '<?php' '' 'declare(strict_types=1);' '' \
+					"\$$config = include __DIR__ . '/$${included_config_path##*/}';" '' '/**' ' * @internal' ' */' 'return $$config;' \
+					>"$$config_path" \
 					|| exit $(BRNSHKR_CONFIG_ERROR_CODE);; \
 				*) included_config_path=""; continue;; \
 			esac; \
@@ -1987,35 +2540,58 @@ $(call _target,configs): #~~ writes the files this project is missing
 			included_config_path=""; \
 		fi; \
 	done
+	$(TRACE_PREFIX)minimum_release_age='$(MINIMUM_RELEASE_AGE)'; \
+	case "$$minimum_release_age" in 0?*|*[!0-9]*) \
+		$(call log,Invalid `MINIMUM_RELEASE_AGE` `%s`. Write a number of seconds or nothing.,$(COLOR_ERROR),"$$minimum_release_age"); \
+		exit $(BRNSHKR_CONFIG_ERROR_CODE);; \
+	esac
 	$(TRACE_PREFIX)body_path="$$($(MKTEMP))" || exit $(BRNSHKR_CONFIG_ERROR_CODE); \
 	trap '$(RM) -f "$$body_path"' EXIT; \
-	for managed_config_pair in $(foreach MANAGED_CONFIG,$(call _selected_configs,$(_MANAGED_CONFIGS)),'$(MANAGED_CONFIG)'); do \
+	for managed_config_pair in $(foreach MANAGED_CONFIG,$(call _selected_configs,$(if $(_IS_PRIVATE_CONFIG),,$(_MANAGED_CONFIGS))),'$(MANAGED_CONFIG)'); do \
 		config_path="$${managed_config_pair%%|*}"; \
 		template_path="$${managed_config_pair#*|}"; \
 		$(call _write_managed_config); \
 	done
-	$(TRACE_PREFIX)for linked_config_pair in $(foreach LINKED_CONFIG,$(call _selected_configs,$(_LINKED_CONFIGS)),'$(LINKED_CONFIG)'); do \
+	$(TRACE_PREFIX)for linked_config_pair in $(foreach LINKED_CONFIG,$(call _selected_configs,$(if $(_IS_PRIVATE_CONFIG),,$(_LINKED_CONFIGS))),'$(LINKED_CONFIG)'); do \
 		link_path="$${linked_config_pair%%|*}"; \
 		linked_path="$${linked_config_pair#*|}"; \
-		relative_linked_path="$${linked_path#$(CURDIR)/}"; \
+		project_linked_path="$${linked_path#$(CURDIR)/}"; \
+		relative_linked_path="$$project_linked_path"; \
+		link_parent_path="$${link_path#$(CURDIR)/}"; \
+		while [ "$${link_parent_path#*/}" != "$$link_parent_path" ]; do \
+			relative_linked_path="../$$relative_linked_path"; \
+			link_parent_path="$${link_parent_path#*/}"; \
+		done; \
+		current_target_path="$$($(READLINK) "$$link_path" 2>/dev/null)"; \
+		[ "$$current_target_path" != "$$relative_linked_path" ] || continue; \
 		if [ -e "$$link_path" ]; then \
 			$(if $(_IS_FORCED_CONFIG),:,$(call log,`%s` already exists.,$(COLOR_NOTICE),"./$${link_path#$(CURDIR)/}")); \
 			$(if $(_IS_FORCED_CONFIG),:,$(if $(_NAMED_CONFIGS),$(call confirm,Overwrite it?),false)) || continue; \
 		fi; \
 		[ -r "$$linked_path" ] || continue; \
+		$(MKDIR) -p "$${link_path%/*}" || exit $(BRNSHKR_CONFIG_ERROR_CODE); \
 		if $(LN) -sfn "$$relative_linked_path" "$$link_path" 2>/dev/null; then \
-			$(call log,Linked `%s` to `%s`.,$(COLOR_SUCCESS),"./$${link_path#$(CURDIR)/}" "./$$relative_linked_path"); \
-		else \
-			printf '%s\n' '{' "  \"extends\": \"./$$relative_linked_path\"" '}' > "$$link_path" \
-				|| exit $(BRNSHKR_CONFIG_ERROR_CODE); \
-			$(call log,Created `%s`.,$(COLOR_SUCCESS),"./$${link_path#$(CURDIR)/}"); \
+			$(call log,Linked `%s` to `%s`.,$(COLOR_SUCCESS),"./$${link_path#$(CURDIR)/}" "./$$project_linked_path"); \
+			continue; \
 		fi; \
+		case "$$link_path" in \
+			*/.claude/*) \
+				$(call log,`%s` cannot be linked to `%s`.,$(COLOR_NOTICE),"./$${link_path#$(CURDIR)/}" "./$$project_linked_path"); \
+				continue \
+			;; \
+			*) \
+				printf '%s\n' '{' "  \"extends\": \"./$$relative_linked_path\"" '}' >"$$link_path" \
+			;; \
+		esac || exit $(BRNSHKR_CONFIG_ERROR_CODE); \
+		$(call log,Created `%s`.,$(COLOR_SUCCESS),"./$${link_path#$(CURDIR)/}"); \
 	done
 
 _CACHES       = $(eval _CACHES := $$(strip $$(if $$(_CACHE_DIR),$$(foreach CACHE,$$(shell cd '$$(CURDIR)/$$(_CACHE_DIR)' 2>/dev/null && $$(LS)),$$(if $$(findstring %,$$(CACHE)),,$$(CACHE))))))$(_CACHES)
 _CACHE_NAMES  = $(sort $(foreach CACHE,$(_CACHES),$(call _get_short_name,$(CACHE))))
 _NAMED_CACHES = $(strip $(foreach CACHE,$(_CACHES),$(if $(filter $(CACHE) $(call _get_short_name,$(CACHE)),$(_ARG_WORDS)),$(CACHE))))
 
+$(call _target,cc): _ARG_VALUES = $(_CACHE_NAMES)
+$(call _target,cc): _ARG_FILES  = $(_CACHES)
 $(call _target,cc): #~~ clears the named caches, or all of them
 	$(TRACE_PREFIX)$(call _require_known_value,cache)
 	$(TRACE_PREFIX)if [ -z '$(if $(_CACHES),1)' ]; then \
@@ -2029,8 +2605,8 @@ $(call _target,cc): #~~ clears the named caches, or all of them
 		$(call log,This removes every cache in `%s`.,$(COLOR_WARNING),'$(call _named_path,$(CURDIR)/$(_CACHE_DIR))'); \
 		$(call log,Name %s to remove only some.,$(COLOR_NOTICE),$(call _quoted,$(call _join_as_quoted_list,$(_CACHE_NAMES),disjunction)),no-autolink); \
 		if $(call confirm,Continue?); then \
-			$(RM) -rf "$(CURDIR)/$(_CACHE_DIR)" || exit $(BRNSHKR_CONFIG_ERROR_CODE); \
-			$(call log,Removed `%s`.,$(COLOR_SUCCESS),'$(call _named_path,$(CURDIR)/$(_CACHE_DIR))'); \
+			$(call _spinner,$(RM) -rf "$(CURDIR)/$(_CACHE_DIR)" || exit $(BRNSHKR_CONFIG_ERROR_CODE); \
+				$(call log,Removed `%s`.,$(COLOR_SUCCESS),'$(call _named_path,$(CURDIR)/$(_CACHE_DIR))')); \
 		else \
 			$(call log,Nothing removed.,$(COLOR_NOTICE)); \
 		fi; \
@@ -2049,7 +2625,7 @@ $(call _target,trust): #~~ makes this machine's browsers trust the project's cer
 		'$(SUDO)' $(CP) '$(TRUST_CERTIFICATE)' '/usr/local/share/ca-certificates/$(_TRUST_NAME).crt' \
 			&& '$(SUDO)' '$(UPDATE_CA_CERTS)'; \
 	else \
-		$(call log,No trust store found: neither `%s`$(_COMMA) `%s` nor `%s` exists.,$(COLOR_ERROR),'$(CERTUTIL_EXE)' '$(SECURITY)' '$(UPDATE_CA_CERTS)') >&2; \
+		$(call log,No trust store found: neither `%s`$(_COMMA) `%s` nor `%s` exists.,$(COLOR_ERROR),'$(CERTUTIL_EXE)' '$(SECURITY)' '$(UPDATE_CA_CERTS)'); \
 		exit $(BRNSHKR_CONFIG_ERROR_CODE); \
 	fi || exit $(BRNSHKR_CONFIG_ERROR_CODE); \
 	if command -v '$(CERTUTIL)' >/dev/null 2>&1 && [ -d "$$HOME/.pki/nssdb" ]; then \
@@ -2062,31 +2638,37 @@ _FRESH_UNTRACKED = LC_ALL=C $(GIT) -c core.quotePath=false ls-files --others --e
 _FRESH_KEPT      = LC_ALL=C $(GIT) -c core.quotePath=false ls-files --others --ignored --directory $(_FRESH_EXCLUDES)
 
 _FRESH_DIST_FILES = $(foreach \
-	FILE,$(_TRACKED_FILES),$(if $(or $(filter %.dist,$(FILE)),$(findstring .dist.,$(notdir $(FILE)))),$(FILE)))
+	FILE,$(_PROJECT_FILES),$(if $(or $(filter %.dist,$(FILE)),$(findstring .dist.,$(notdir $(FILE)))),$(FILE)))
 
 _FRESH_DIST_SIBLINGS = $(foreach \
 	FILE,$(_FRESH_DIST_FILES),/$(patsubst ./%,%,$(dir $(FILE)))$(patsubst %.dist,%,$(subst .dist.,.,$(notdir $(FILE)))))
 
+_FRESH_DEPENDENCY_PATTERNS = !/$(_COMPOSER_VENDOR_DIR)/** \
+	!**/node_modules/**
+
 _FRESH_EXCLUDES = $(if $(_IS_FRESH_ALL),,$(foreach \
-	FRESH_PATTERN,$(FRESH_KEEP) $(_FRESH_DIST_SIBLINGS),--exclude='$(FRESH_PATTERN)'))
+	FRESH_PATTERN,$(FRESH_KEEP) $(_FRESH_DIST_SIBLINGS) $(_FRESH_DEPENDENCY_PATTERNS),--exclude='$(FRESH_PATTERN)'))
 
 _FRESH_OPTIONS = set -f; \
 	set -- -xdf$(if $(_IS_FRESH_ALL),f) $(_FRESH_EXCLUDES); \
 	$(if $(_IS_FRESH_ALL),:,untracked_paths=$$($(_FRESH_UNTRACKED)) || exit $(BRNSHKR_CONFIG_ERROR_CODE); \
+	escaped_paths=$$(printf '%s\n' "$$untracked_paths" | $(AWK) "$$_FRESH_ESCAPE_AWK"); \
 	newline=$$(printf '\n_'); \
 	IFS=$${newline%_}; \
-	for path in $$untracked_paths; do \
-		set -- "$$@" --exclude="/$$(printf '%s' "$$path" | $(AWK) "$$_FRESH_ESCAPE_AWK")"; \
+	for path in $$escaped_paths; do \
+		set -- "$$@" --exclude="/$$path"; \
 	done; \
 	unset IFS)
 
+$(call _target,fresh): export _FRESH_ESCAPE_AWK = $(_FRESH_ESCAPE_AWK_SOURCE)
+$(call _target,fresh): export _FRESH_KEPT_AWK   = $(_FRESH_KEPT_AWK_SOURCE)
 $(call _target,fresh): #~~ deletes ignored files and runs `startup` again
 	$(TRACE_PREFIX)$(GIT) rev-parse --is-inside-work-tree >/dev/null 2>&1 || { \
-		$(call log,`fresh` needs a git checkout.,$(COLOR_ERROR)) >&2; \
+		$(call log,`fresh` needs a git checkout.,$(COLOR_ERROR)); \
 		exit $(BRNSHKR_CONFIG_ERROR_CODE); \
 	}
 	$(TRACE_PREFIX)$(GIT) rev-parse --verify --quiet HEAD >/dev/null || { \
-		$(call log,`fresh` needs a commit to reset to.,$(COLOR_ERROR)) >&2; \
+		$(call log,`fresh` needs a commit to reset to.,$(COLOR_ERROR)); \
 		exit $(BRNSHKR_CONFIG_ERROR_CODE); \
 	}
 	$(TRACE_PREFIX)$(if $(_IS_FRESH_ALL),:,$(call _capture,$(_FRESH_KEPT)) | $(AWK) "$$_FRESH_KEPT_AWK" \
@@ -2109,7 +2691,7 @@ $(call _target,fresh): #~~ deletes ignored files and runs `startup` again
 			$(call log,Nothing removed.,$(COLOR_NOTICE)); \
 			exit 0; \
 		}); \
-		$(_FRESH_OPTIONS); $(GIT) clean "$$@")
+		$(call _spinner,$(_FRESH_OPTIONS); $(GIT) clean "$$@"))
 	$(TRACE_PREFIX)$(if $(_IS_JUST_PRINT)$(_IS_DRY_RUN),:,$(_FRESH_OPTIONS); \
 		remaining_report=$$(LC_ALL=C $(GIT) clean -n "$$@") || exit $(BRNSHKR_CONFIG_ERROR_CODE); \
 		[ "$${remaining_report#*Would remove }" != "$$remaining_report" ] || { \
@@ -2119,15 +2701,16 @@ $(call _target,fresh): #~~ deletes ignored files and runs `startup` again
 			}; } && $(MAKE) $(_VERB_FLAGS) --no-keep-going $$is_installing $(call _target,startup); \
 		})
 
-$(call _target,fresh-dry-run): $(call _target,fresh) #~~ lists what `fresh` would remove and keep #vv
 $(call _target,fresh-dry-run): _GOAL := $(call _target,fresh-dry-run)
+$(call _target,fresh-dry-run): $(call _target,fresh) #~~ lists what `fresh` would remove and keep #vv
 
-#--- release
+#---v release
 
-CHANGELOG_RANGE ?= #v #~~ commit range the changelog covers
-CHANGELOG_URL   ?= #v #~~ base URL a commit hash links to
-CHANGELOG_DIR   ?= $(CURDIR)/changelog#vv #~~ directory the release notes are written to
-CHANGELOG_TITLE ?= \# Changelog#vv #~~ heading a new changelog file starts with
+CHANGELOG_RANGE   ?= #~~ commit range the changelog covers
+CHANGELOG_URL     ?= #~~ base URL a commit hash links to
+CHANGELOG_DIR     ?= $(CURDIR)/changelog#vv #~~ directory the release notes are written to
+CHANGELOG_TITLE   ?= \# Changelog#vv #~~ heading a new changelog file starts with
+CHANGELOG_INITIAL ?= Initial release#vv #~~ text the first release carries instead of its commits, empty to list them
 
 CHANGELOG_SKIPPED_COMMITS ?= chore(hygiene) \
 	chore(release)#vv #~~ `type(scope)` pairs left out of the changelog
@@ -2148,9 +2731,11 @@ CHANGELOG_GROUPS ?= dependencies=📦_Dependencies \
 	cache=🗃️_Cache \
 	ci=⚙️_CI \
 	cli=⌨️_CLI \
+	compose=🐳_Docker \
 	composer=📦_Composer \
 	config=🔧_Configuration \
 	db=🗄️_Database \
+	deploy=🚀_Deployment \
 	deps=📦_Dependencies \
 	docker=🐳_Docker \
 	docs=📚_Documentation \
@@ -2158,6 +2743,7 @@ CHANGELOG_GROUPS ?= dependencies=📦_Dependencies \
 	forms=📝_Forms \
 	frontend=🖥️_Frontend \
 	i18n=🌍_Translations \
+	images=🐳_Docker \
 	js=☕_JS \
 	logging=🧾_Logging \
 	mail=✉️_Mail \
@@ -2180,6 +2766,7 @@ CHANGELOG_GROUPS ?= dependencies=📦_Dependencies \
 	twig=🌿_Twig \
 	ui=🎨_UI \
 	vscode=💻_Editor \
+	workflows=⚙️_CI \
 	general=🧰_General#vv #~~ headings per root, as `<root>=<heading>` pairs, `_` a space
 
 CHANGELOG_NAMES ?= a11y=a11y \
@@ -2308,6 +2895,7 @@ _IS_CHANGELOG_NOTES = $(filter notes n,$(_ARG_WORDS))
 _CHANGELOG_FILE     = $(CHANGELOG_DIR)/$(_CHANGELOG_MAJOR).x.md
 _CHANGELOG_MAJOR    = $(firstword $(subst ., ,$(patsubst v%,%,$(_CHANGELOG_VERSION))))
 _CHANGELOG_RANGE    = $(if $(_IS_CHANGELOG_ALL),,$(or $(CHANGELOG_RANGE),$(if $(_CHANGELOG_LAST_TAG),$(_CHANGELOG_LAST_TAG)..HEAD)))
+_CHANGELOG_INITIAL  = $(if $(_CHANGELOG_RANGE),,$(CHANGELOG_INITIAL))
 _CHANGELOG_PARTS    = $(subst .., ,$(subst ...,..,$(_CHANGELOG_RANGE)))
 _CHANGELOG_START    = $(word 1,$(_CHANGELOG_PARTS))
 _CHANGELOG_END      = $(word 2,$(_CHANGELOG_PARTS))
@@ -2318,13 +2906,17 @@ _CHANGELOG_COMPARE  = $(if $(and $(CHANGELOG_URL),$(_CHANGELOG_START)),$(CHANGEL
 _CHANGELOG_ODD_TAG = $(shell { $(GIT) describe --tags --abbrev=0; $(GIT) describe --tags --exact-match '$(_CHANGELOG_END)'; } 2>/dev/null \
 	| $(AWK) '!/^[A-Za-z0-9._+\/-]+$$/ { print; exit }')
 
-$(call _target,changelog): #~~ prints the changelog, or writes it to `CHANGELOG_DIR` #v
-	$(if $(_CHANGELOG_ODD_TAG),$(error [$(_LABEL)] `$(_CHANGELOG_ODD_TAG)` does not name a tag `changelog` can read, which takes only letters, digits, `.`, `_`, `-`, `+` and `/`))
+$(call _target,changelog): export _CHANGELOG_AWK         = $(_CHANGELOG_AWK_SOURCE)
+$(call _target,changelog): export _CHANGELOG_MERGE_AWK   = $(_CHANGELOG_MERGE_AWK_SOURCE)
+$(call _target,changelog): export _CHANGELOG_SECTION_AWK = $(_CHANGELOG_SECTION_AWK_SOURCE)
+$(call _target,changelog): #~~ prints the changelog, or writes it to `CHANGELOG_DIR`
+	$(if $(_CHANGELOG_ODD_TAG),$(error [$(_LABEL)] `$(_CHANGELOG_ODD_TAG)` is no tag `changelog` can read. A tag takes only letters, digits, `.`, `_`, `-`, `+`, and `/`))
 	$(TRACE_PREFIX)$(call _capture,$(GIT) log --no-merges --pretty=format:'%H%x1f%D%x1f%s%x1f%b%x1e' $(_CHANGELOG_RANGE)) \
 		| _CHANGELOG_URL="$(CHANGELOG_URL)" \
 			_CHANGELOG_VERSION="$(_CHANGELOG_VERSION)" \
 			_CHANGELOG_COMPARE="$(_CHANGELOG_COMPARE)" \
 			_CHANGELOG_ALL="$(_IS_CHANGELOG_ALL)" \
+			_CHANGELOG_INITIAL="$(_CHANGELOG_INITIAL)" \
 			_CHANGELOG_COMMITS="$(CHANGELOG_SKIPPED_COMMITS)" \
 			_CHANGELOG_TYPES="$(CHANGELOG_SKIPPED_TYPES)" \
 			_CHANGELOG_MAJOR="$(if $(_IS_CHANGELOG_WRITE),$(_CHANGELOG_MAJOR))" \
@@ -2336,72 +2928,8 @@ $(call _target,changelog): #~~ prints the changelog, or writes it to `CHANGELOG_
 $(call _target,pack): $(_PACKS) #~~ packs every stack's package to `./.local` #vvv
 	$(TRACE_PREFIX)$(if $(_PACKS),:,$(call log,No package to pack.,$(COLOR_NOTICE)))
 
-#---v container
-
-ifneq ($(_HAS_CONTAINER),) # container
-
-COMPOSE_UP_FLAGS    ?= --wait#~~ additional flags passed to `compose up`
-COMPOSE_DOWN_FLAGS  ?= --remove-orphans#~~ additional flags passed to `compose down`
-COMPOSE_BUILD_FLAGS ?= --pull#~~ additional flags passed to `compose build`
-COMPOSE_LOGS_FLAGS  ?= --follow#~~ additional flags passed to `compose logs`
-SERVICE_SHELL       ?= sh#~~ program a service's shell starts
-
-$(call _target,up): #~~ starts the services the tools need
-	$(DEBUG_PREFIX)$(_COMPOSE) up $(COMPOSE_UP_FLAGS) $(ARGS)
-
-$(call _target,down): #~~ stops the services
-	$(DEBUG_PREFIX)$(_COMPOSE) down $(COMPOSE_DOWN_FLAGS) $(ARGS)
-
-$(call _target,ps): #~~ lists what is running
-	$(DEBUG_PREFIX)$(_COMPOSE) ps $(ARGS)
-
-$(call _target,shell): $(_TARGET_PREFIX)$(APP_SERVICE)-shell #~~ opens a shell in `APP_SERVICE`
-$(call _target,shell): _GOAL := $(call _target,shell)
-
-$(call _target,exec): $(_TARGET_PREFIX)$(APP_SERVICE)-exec #~~ runs a command in `APP_SERVICE`, flags after `--`, quoted words through `ARGS`
-$(call _target,exec): _GOAL := $(call _target,exec)
-
-_SERVICE_ARGS = $(call _shell_quoted,$(filter-out $@,$(_ARGS)))
-
-$(_TARGET_PREFIX)%-shell:
-	$(DEBUG_PREFIX)$(call _enter_service,$*) $(or $(_SERVICE_ARGS),$(SERVICE_SHELL))
-
-$(_TARGET_PREFIX)%-logs:
-	$(DEBUG_PREFIX)$(_COMPOSE) logs $(COMPOSE_LOGS_FLAGS) $* $(_SERVICE_ARGS)
-
-$(_TARGET_PREFIX)%-exec:
-	$(TRACE_PREFIX)$(if $(_SERVICE_ARGS),:,{ \
-		$(call log,`%s` needs a command$(_COMMA) pass one as an argument.,$(COLOR_ERROR),$(call _quoted,$(_GOAL))) >&2; \
-		exit $(BRNSHKR_CONFIG_ERROR_CODE); \
-	})
-	$(DEBUG_PREFIX)$(call run_in,$*) $(_SERVICE_ARGS)
-
-$(_TARGET_PREFIX)%-build:
-	$(DEBUG_PREFIX)$(_COMPOSE) build $(COMPOSE_BUILD_FLAGS) $(_SERVICE_ARGS) $*
-
-endif # /container
-
-#---vvv semver
-
-SEMVER_NUMBER            ?= (0|[1-9][0-9]*)#~~ a numeric identifier, which carries no leading zero
-SEMVER_PRERELEASE_PART   ?= (0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)#~~ one prerelease identifier, no leading zero when numeric
-SEMVER_PRERELEASE        ?= $(SEMVER_PRERELEASE_PART)(\.$(SEMVER_PRERELEASE_PART))*#~~ the prerelease grammar semver itself permits
-SEMVER_PRERELEASE_STRICT ?= (alpha|beta|rc)(\.(0|[1-9][0-9]*))?#~~ the narrower one npm and Composer share, spelled npm's way
-SEMVER_BUILD             ?= [0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*#~~ build metadata, which neither registry publishes
-SEMVER_REGEX             ?= $(SEMVER_NUMBER)\.$(SEMVER_NUMBER)\.$(SEMVER_NUMBER)(-$(SEMVER_PRERELEASE))?(\+$(SEMVER_BUILD))?#~~ the semver grammar, as a POSIX extended regular expression
-
-_DOTENV_FILE_KEYS   := $(if $(_IS_DETECTED_BY_PARENT),$(_DOTENV_FILE_KEYS))
-_DOTENV_ASSIGNMENTS := $(if $(wildcard $(_DOTENV_BASE) $(_DOTENV_BASE).dist),$(shell $(AWK) $(_DOTENV_AWK_FLAGS) '$(_DOTENV_AWK)'))
-
-$(eval $(subst $(_DOTENV_SEPARATOR),$(_NEWLINE),$(_DOTENV_ASSIGNMENTS)))
-
-export _DOTENV_FILE_KEYS
-
-ifeq ($(COMPOSE_FILE),)
-unexport COMPOSE_FILE
-endif
-
-_TEST_STAGE_TO_ENTER := $(if $(filter $(DOTENV_TEST_ENVS),$(_CURRENT_ENV)),,$(firstword $(filter $(DOTENV_TEST_ENVS),$(DOTENV_STAGES))))
+_SERVICE_STAGES       = $(filter $(DOTENV_STAGES),$(_COMPOSE_SERVICES))
+_STAGE_COLLISION_GOAL = $(firstword $(filter $(addsuffix -%,$(_SERVICE_STAGES)),$(MAKECMDGOALS)))
 
 #**
 #* Runs a goal again with the environment key set to a stage, handing on the arguments this run collected.
@@ -2413,7 +2941,19 @@ _TEST_STAGE_TO_ENTER := $(if $(filter $(DOTENV_TEST_ENVS),$(_CURRENT_ENV)),,$(fi
 #* returns: string
 #*
 define _run_in_stage
-$(_DOTENV_RESET)$(MAKE) $(_MAKE_FLAGS) $(_INHERITED_FLAGS) $(DOTENV_ENV_KEY)=$1 $2 $(if $(_UNKNOWN_ARGS),-- $(_UNKNOWN_ARGS))
+$(_DOTENV_RESET)$(MAKE) $(_MAKE_FLAGS) $(_INHERITED_FLAGS) _IS_IN_STAGE=1 $(DOTENV_ENV_KEY)=$1 $2 $(if $(_UNKNOWN_ARGS),-- $(_UNKNOWN_ARGS))
+endef
+
+#**
+#* The Compose service goal a name reaches, empty where it names none.
+#*
+#* parameters:
+#*   name: string
+#*
+#* returns: string
+#*
+define _get_service_goal
+$(filter $(foreach SERVICE,$(_COMPOSE_SERVICES),$(addprefix $(_TARGET_PREFIX)$(SERVICE)-,build exec logs shell)),$1)
 endef
 
 #**
@@ -2427,18 +2967,354 @@ endef
 define _stage_rule
 $1-%: _SUGGESTED_FOR = $$*
 $1-%:
-	$$(TRACE_PREFIX)$$(if $$(call _get_goal,$$*),:,$$(call log,Unknown command `%s`.,$$(COLOR_ERROR),$$(call _quoted,$$@)); \
+	$$(TRACE_PREFIX)$$(if $$(filter $$@,$$(_STAGE_COLLISION_GOAL)),$$(call log,`%s` is both a stage and a service. `%s-<target>` runs the stage and `%s-%s-<target>` the service.,$$(COLOR_WARNING),'$1' '$1' '$1' '$1'),:)
+	$$(TRACE_PREFIX)$$(if $$(or $$(call _get_goal,$$*),$$(call _get_service_goal,$$*)),:,$$(call log,Unknown command `%s`.,$$(COLOR_ERROR),$$(call _quoted,$$@)); \
 		$$(call _suggest,$1-))
-	$$(DEBUG_PREFIX)$$(if $$(call _get_goal,$$*),$$(call _run_in_stage,$1,$$*),:)
+	+$$(DEBUG_PREFIX)$$(if $$(or $$(call _get_goal,$$*),$$(call _get_service_goal,$$*)),$$(call _run_in_stage,$1,$$*),:)
 endef
 
-$(foreach STAGE,$(DOTENV_STAGES),$(eval $(call _stage_rule,$(STAGE))))
+$(foreach STAGE,$(if $(_IS_IN_STAGE),,$(DOTENV_STAGES)),$(eval $(call _stage_rule,$(STAGE))))
+
+#---v container
+
+ifneq ($(_HAS_CONTAINER),) # container
+
+COMPOSE_UP_FLAGS    ?= --wait#~~ additional flags passed to `compose up`
+COMPOSE_DOWN_FLAGS  ?= --remove-orphans#~~ additional flags passed to `compose down`
+COMPOSE_BUILD_FLAGS ?= --pull#~~ additional flags passed to `compose build`
+COMPOSE_LOGS_FLAGS  ?= --follow#~~ additional flags passed to `compose logs`
+SERVICE_SHELL       ?= sh#~~ program a service's shell starts
+
+$(call _target,up): #~~ starts the services the tools need
+	$(TRACE_PREFIX)$(call _spinner,$(_DOTENV_FALLBACK_WRAPPER)$(_COMPOSE) up $(COMPOSE_UP_FLAGS) $(ARGS))
+
+$(call _target,down): #~~ stops the services
+	$(TRACE_PREFIX)$(call _spinner,$(_DOTENV_FALLBACK_WRAPPER)$(_COMPOSE) down $(COMPOSE_DOWN_FLAGS) $(ARGS))
+
+$(call _target,ps): #~~ lists what is running
+	$(TRACE_PREFIX)$(call _spinner,$(_DOTENV_FALLBACK_WRAPPER)$(_COMPOSE) ps $(ARGS))
+
+$(call _target,shell): _GOAL := $(call _target,shell)
+$(call _target,shell): $(_TARGET_PREFIX)$(or $(_TOOL_SERVICE),$(APP_SERVICE))-shell #~~ opens a shell in the service the tools run in
+
+$(call _target,exec): _GOAL := $(call _target,exec)
+$(call _target,exec): $(_TARGET_PREFIX)$(or $(_TOOL_SERVICE),$(APP_SERVICE))-exec #~~ runs a command in the service the tools run in, flags after `--`, quoted words through `ARGS`
+
+_SERVICE_ARGS        = $(call _shell_quoted,$(filter-out $@,$(_ARGS)))
+_TARGETED_SERVICES  := $(filter-out $(if $(_IS_IN_STAGE),,$(DOTENV_STAGES)),$(_COMPOSE_SERVICES))
+_THROWAWAY_SERVICES := $(filter-out $(_TOOL_SERVICE),$(filter $(ACTIONLINT_SERVICE) $(HADOLINT_SERVICE) $(NODE_SERVICE) $(SEMGREP_SERVICE) $(SHELLCHECK_SERVICE),$(_TARGETED_SERVICES)))
+_ENTERED_SERVICES   := $(filter-out $(_THROWAWAY_SERVICES),$(_TARGETED_SERVICES))
+
+#**
+#* The goals one verb gives each service, `<service>-<verb>` each.
+#*
+#* parameters:
+#*   verb: string
+#*   services: list<string>
+#*
+#* returns: list<string>
+#*
+define _service_targets
+$(patsubst %,$(_TARGET_PREFIX)%-$1,$2)
+endef
+
+ifneq ($(_ENTERED_SERVICES),) # entered services
+
+$(call _service_targets,shell,$(_ENTERED_SERVICES)): $(_TARGET_PREFIX)%-shell:
+	$(DEBUG_PREFIX)$(call _enter_service,$*) $(or $(_SERVICE_ARGS),$(SERVICE_SHELL))
+
+$(call _service_targets,logs,$(_ENTERED_SERVICES)): $(_TARGET_PREFIX)%-logs:
+	$(DEBUG_PREFIX)$(_DOTENV_FALLBACK_WRAPPER)$(_COMPOSE) logs $(COMPOSE_LOGS_FLAGS) $* $(_SERVICE_ARGS)
+
+endif # /entered services
+
+ifneq ($(_TARGETED_SERVICES),) # services
+
+$(call _service_targets,exec,$(_TARGETED_SERVICES)): $(_TARGET_PREFIX)%-exec:
+	$(TRACE_PREFIX)$(if $(_SERVICE_ARGS),:,{ \
+		$(call log,`%s` needs a command. Pass one as an argument.,$(COLOR_ERROR),$(call _quoted,$(_GOAL))); \
+		exit $(BRNSHKR_CONFIG_ERROR_CODE); \
+	})
+	$(DEBUG_PREFIX)$(call _enter_service,$*,,$(if $(filter $*,$(_THROWAWAY_SERVICES)),run)) $(_SERVICE_ARGS)
+
+$(call _service_targets,build,$(_TARGETED_SERVICES)): $(_TARGET_PREFIX)%-build:
+	$(DEBUG_PREFIX)$(_DOTENV_FALLBACK_WRAPPER)$(_COMPOSE) build $(COMPOSE_BUILD_FLAGS) $(_SERVICE_ARGS) $*
+
+endif # /services
+
+endif # /container
+
+#---vvv semver
+
+SEMVER_NUMBER            ?= (0|[1-9][0-9]*)#~~ a numeric identifier, which carries no leading zero
+SEMVER_PRERELEASE_PART   ?= (0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)#~~ one prerelease identifier, no leading zero when numeric
+SEMVER_PRERELEASE        ?= $(SEMVER_PRERELEASE_PART)(\.$(SEMVER_PRERELEASE_PART))*#~~ the prerelease grammar semver itself permits
+SEMVER_PRERELEASE_STRICT ?= (alpha|beta|rc)(\.(0|[1-9][0-9]*))?#~~ the narrower one npm and Composer share, spelled npm's way
+SEMVER_BUILD             ?= [0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*#~~ build metadata, which neither registry publishes
+SEMVER_REGEX             ?= $(SEMVER_NUMBER)\.$(SEMVER_NUMBER)\.$(SEMVER_NUMBER)(-$(SEMVER_PRERELEASE))?(\+$(SEMVER_BUILD))?#~~ the semver grammar, as a POSIX extended regular expression
+
+ifeq ($(COMPOSE_FILE),)
+unexport COMPOSE_FILE
+endif
+
+_TEST_STAGE_TO_ENTER := $(if $(filter $(DOTENV_TEST_ENVS),$(_CURRENT_ENV)),,$(firstword $(filter $(DOTENV_TEST_ENVS),$(DOTENV_STAGES))))
+
+#---v image
+
+IMAGE_NAME       ?= #~~ image `image` builds, set in a stage's environment file
+IMAGE_TARGET     ?= #~~ Dockerfile stage `image` builds, empty for the last one
+IMAGE_DOCKERFILE ?= #~~ Dockerfile `image` builds from, empty for `<IMAGE_NAME>.Dockerfile`, `Dockerfile`, or forge's generic one
+IMAGE_CONTEXT    ?= #~~ directory `image` builds from, empty for the files Git tracks
+IMAGE_REFERENCE  ?= $(_IMAGE_REFERENCE)#~~ reference `image` tags the build with
+IMAGE_FLAGS      ?= --load#~~ flags passed to `docker buildx build`
+
+_IMAGE_CONTEXT_DIR         = $(_BRNSHKR_CACHE_DIR)/image.context
+_IMAGE_GENERIC_DOCKERFILE  = $(_BRNSHKR_CACHE_DIR)/image.Dockerfile
+_IMAGE_PROJECT_DOCKERFILE  = $(firstword $(wildcard $(addprefix $(CURDIR)/,$(_CONFIG_DIR)/docker/$(IMAGE_NAME).Dockerfile docker/$(IMAGE_NAME).Dockerfile $(IMAGE_NAME).Dockerfile Dockerfile)))
+_IMAGE_DOCKERFILE          = $(or $(IMAGE_DOCKERFILE),$(patsubst $(CURDIR)/%,./%,$(_IMAGE_PROJECT_DOCKERFILE)),./$(_IMAGE_GENERIC_DOCKERFILE))
+_IS_GENERIC_DOCKERFILE     = $(filter ./$(_IMAGE_GENERIC_DOCKERFILE),$(_IMAGE_DOCKERFILE))
+_IMAGE_REFERENCE           = localhost/$(if $(VENDOR),$(patsubst @%,%,$(VENDOR))/)$(IMAGE_NAME):$(or $(IMAGE_TARGET),latest)
+_IMAGE_ARGUMENTS           = $(shell $(AWK) $(call _quote_program,$(_DOCKERFILE_ARGUMENTS_AWK)) $(call _quoted,$(_IMAGE_DOCKERFILE)))
+_FORGE_TAG_SUFFIX_BY_ROLE := FORGE_APP_DEV:-app-dev FORGE_APP:-app FORGE_CLI_CHROMIUM:-cli-chromium FORGE_CLI:-cli
+
+_AUTOMATIC_ARGUMENTS := BUILDARCH \
+	BUILDOS \
+	BUILDPLATFORM \
+	BUILDVARIANT \
+	TARGETARCH \
+	TARGETOS \
+	TARGETPLATFORM \
+	TARGETVARIANT
+
+define _DOCKERFILE_ARGUMENTS_AWK
+/^ARG[\t ]+[A-Z_a-z]/ { \
+	sub(/^ARG[\t ]+/, ""); \
+	match($$0, /^[A-Z_a-z][0-9A-Z_a-z]*/); \
+	name = substr($$0, 1, RLENGTH); \
+	if (!(name in is_seen)) { is_seen[name] = 1; names[++name_count] = name } \
+	if (substr($$0, RLENGTH + 1, 1) == "=") has_default[name] = 1 \
+} \
+END { for (name_index = 1; name_index <= name_count; name_index += 1) { marker = has_default[names[name_index]] ? "=" : ""; printf "%s%s ", names[name_index], marker } }
+endef
+
+#**
+#* Whether a variable has a value of its own rather than only one this machine's environment hands every make.
+#*
+#* parameters:
+#*   name: string
+#*
+#* returns: string
+#*
+define _is_assigned
+$(or $(filter-out undefined environment,$(origin $1)),$(filter $1,$(_DOTENV_KEYS)))
+endef
+
+#**
+#* The forge image a build argument takes from its digest, empty where it names no forge role or is set in full.
+#*
+#* parameters:
+#*   name: string
+#*
+#* returns: string
+#*
+define _get_pinned_forge_image
+$(foreach ROLE,$(if $(filter %_IMAGE,$1),$(filter $(1:_IMAGE=):%,$(_FORGE_TAG_SUFFIX_BY_ROLE))),$(if $(and \
+	$(call _is_assigned,$(1:_IMAGE=)_IMAGE_DIGEST),$(if $(call _is_assigned,$1),,1)),$(call \
+	_get_forge_image_reference,$(1:_IMAGE=),$(patsubst $(1:_IMAGE=):%,%,$(ROLE)))))
+endef
+
+#**
+#* The reference of a forge image a role's digest pins, refusing a digest without `FORGE_TAG`.
+#*
+#* parameters:
+#*   prefix: string
+#*   suffix: string
+#*
+#* returns: string
+#*
+define _get_forge_image_reference
+$(if $(FORGE_TAG),,$(error [$(_LABEL)] `$1_IMAGE_DIGEST` needs `FORGE_TAG`. Set it beside the digest))$(FORGE_IMAGE_NAMESPACE)/$(or \
+	$($1_IMAGE_NAME),$(FORGE_IMAGE_NAME),forge):$(FORGE_TAG)$2@$($1_IMAGE_DIGEST)
+endef
+
+#**
+#* The value a build argument takes, empty where nothing sets it.
+#*
+#* parameters:
+#*   name: string
+#*
+#* returns: string
+#*
+define _get_image_argument_value
+$(or $(call _get_pinned_forge_image,$1),$($1))
+endef
+
+#**
+#* A declared build argument as a `NAME=value` record, refusing one with neither a default nor a value.
+#*
+#* parameters:
+#*   name: string
+#*   has_default: string
+#*
+#* returns: string
+#*
+define _format_build_argument
+$(if $(or $(call _get_pinned_forge_image,$1),$(call _is_assigned,$1)),$1=$(subst \
+	$(_NEWLINE),$(_MASKED_NEWLINE),$(call _get_image_argument_value,$1))$(_MASKED_SPACE),$(if \
+	$(or $2,$(filter $1,$(_AUTOMATIC_ARGUMENTS))),,$(error [$(_LABEL)] Build argument `$1` has no default and no value)))
+endef
+
+_$(_TARGET_PREFIX)image-dockerfile:
+	$(if $(IMAGE_NAME),,$(error [$(_LABEL)] `IMAGE_NAME` is empty. Set it, or run `image` in a stage that sets it, e.g. `make production-image`))
+	$(if $(and $(IMAGE_DOCKERFILE),$(if $(wildcard $(CURDIR)/$(IMAGE_DOCKERFILE)),,1)),$(error [$(_LABEL)] `$(IMAGE_DOCKERFILE)` does not exist. Fix `IMAGE_DOCKERFILE`))
+	$(if $(and $(_IS_GENERIC_DOCKERFILE),$(if $(call _get_image_argument_value,FORGE_APP_DEV_IMAGE),,1)),$(error [$(_LABEL)] `FORGE_APP_DEV_IMAGE` is unset. Set it, or pin it with `FORGE_APP_DEV_IMAGE_DIGEST`))
+	$(DEBUG_PREFIX)$(if $(_IS_GENERIC_DOCKERFILE),$(MKDIR) -p '$(_BRNSHKR_CACHE_DIR)' \
+		&& $(DOCKER) run --rm --entrypoint cat $(call _quoted,$(call _get_image_argument_value,FORGE_APP_DEV_IMAGE)) \
+			/usr/local/share/forge/app.Dockerfile >'$(_IMAGE_GENERIC_DOCKERFILE)',:)
+
+$(call _target,image): export _GIT_REMOTE_AWK      = $(_GIT_REMOTE_AWK_SOURCE)
+$(call _target,image): export _IMAGE_ARGUMENTS_AWK = $(_IMAGE_ARGUMENTS_AWK_SOURCE)
+$(call _target,image): export _IMAGE_LABELS_AWK    = $(_IMAGE_LABELS_AWK_SOURCE)
+$(call _target,image): _$(_TARGET_PREFIX)image-dockerfile #~~ builds the stage's `IMAGE_NAME`
+	$(TRACE_PREFIX)$(call _spinner,$(if $(IMAGE_CONTEXT),:,$(RM) -rf '$(_IMAGE_CONTEXT_DIR)' && $(MKDIR) -p '$(_IMAGE_CONTEXT_DIR)' \
+		&& $(GIT) ls-files -z --cached --deduplicate | $(TAR) -c --null -T - -f - 2>/dev/null | $(TAR) -x -f - -C '$(_IMAGE_CONTEXT_DIR)' \
+		&& $(GIT) ls-files -z | $(GIT) check-attr --stdin -z export-ignore | $(TR) '\000' '\n' \
+			| $(AWK) 'NR % 3 == 1 { path = $$0 } NR % 3 == 0 && $$0 == "set" { print path }' >'$(_IMAGE_CONTEXT_DIR)/.forge-export-ignored') \
+		&& remote=$$($(GIT) remote get-url origin 2>/dev/null | $(AWK) "$$_GIT_REMOTE_AWK") \
+		&& server_url=$${GITHUB_SERVER_URL:-$${remote% *}} \
+		&& repository=$${GITHUB_REPOSITORY:-$${remote#* }} \
+		&& set -f \
+		&& set -- --label "org.opencontainers.image.created=$$(TZ=UTC0 $(GIT) log -1 --date=format-local:%Y-%m-%dT%H:%M:%SZ --format=%cd)" \
+			--label "org.opencontainers.image.revision=$$($(GIT) rev-parse HEAD)" \
+		&& build_arguments=$$(printf '%s' $(call _quoted,$(foreach ARGUMENT,$(_IMAGE_ARGUMENTS),$(call \
+			_format_build_argument,$(patsubst %=,%,$(ARGUMENT)),$(findstring =,$(ARGUMENT))))) | $(AWK) "$$_IMAGE_ARGUMENTS_AWK") \
+		&& newline=$$(printf '\n_') && IFS=$${newline%_} \
+		&& set -- "$$@" $$build_arguments \
+		$(if $(_IS_GENERIC_DOCKERFILE),&& labels=$$($(AWK) -v _GITHUB_OWNER="$${GITHUB_REPOSITORY_OWNER:-$${repository%%/*}}" "$$_IMAGE_LABELS_AWK" \
+			$(or $(firstword $(wildcard $(CURDIR)/composer.json $(CURDIR)/package.json)),/dev/null)) \
+			&& for label in 'org.opencontainers.image.title=$(IMAGE_NAME)' $$labels; do set -- "$$@" --label "$$label"; done \
+			&& if [ -n "$$server_url" ] && [ -n "$$repository" ]; then \
+				set -- "$$@" --label "org.opencontainers.image.source=$$server_url/$$repository" \
+					--label "org.opencontainers.image.url=$$server_url/$$repository"; \
+			fi) \
+		&& unset IFS \
+		&& $(DOCKER) buildx build $(IMAGE_FLAGS) -f $(call _quoted,$(_IMAGE_DOCKERFILE)) $(if $(IMAGE_TARGET),--target $(call _quoted,$(IMAGE_TARGET))) \
+			"$$@" -t $(call _quoted,$(IMAGE_REFERENCE)) $(call _quoted,$(or $(IMAGE_CONTEXT),$(_IMAGE_CONTEXT_DIR))) \
+		&& if [ -f $(call _quoted,$(dir $(_IMAGE_DOCKERFILE))verify.sh) ]; then \
+			sh $(call _quoted,$(dir $(_IMAGE_DOCKERFILE))verify.sh) $(call _quoted,$(IMAGE_REFERENCE)) $(call _quoted,$(IMAGE_NAME)) $(call _quoted,$(IMAGE_TARGET)); \
+		fi)
+
+#---v deploy
+
+ifneq ($(_HAS_DEPLOY),) # deploy
+
+_DEPLOY_SCRIPT = $(_BRNSHKR_CACHE_DIR)/deploy.sh
+
+#**
+#* The call running forge's `deploy.sh` with an action against the current stage.
+#*
+#* parameters:
+#*   action: string
+#*
+#* returns: string
+#*
+define _deploy
+DEPLOY_DOTENV_BASE=$(call _quoted,$(_DOTENV_BASE)) sh '$(_DEPLOY_SCRIPT)' $1 $(call _quoted,$(_CURRENT_ENV))
+endef
+
+_$(_TARGET_PREFIX)deploy-script:
+	$(if $(or $(AI_AGENT),$(CLAUDECODE)),$(error [$(_LABEL)] `AI_AGENT` or `CLAUDECODE` is set. Run the deploy yourself, outside the agent))
+	$(if $(DEPLOY_HOSTS),,$(error [$(_LABEL)] `DEPLOY_HOSTS` is empty. Set it, or run `deploy` in a stage that sets it, e.g. `make production-deploy`))
+	$(if $(call _get_image_argument_value,FORGE_APP_DEV_IMAGE),,$(error [$(_LABEL)] `FORGE_APP_DEV_IMAGE` is unset. Set it, or pin it with `FORGE_APP_DEV_IMAGE_DIGEST`))
+	$(DEBUG_PREFIX)$(MKDIR) -p '$(_BRNSHKR_CACHE_DIR)' && $(DOCKER) run --rm --entrypoint cat \
+		$(call _quoted,$(call _get_image_argument_value,FORGE_APP_DEV_IMAGE)) /usr/local/share/forge/deploy.sh >'$(_DEPLOY_SCRIPT)'
+
+$(call _target,deploy): _$(_TARGET_PREFIX)deploy-script #~~ deploys `VERSION` to the stage's `DEPLOY_HOSTS`
+	$(DEBUG_PREFIX)$(call _deploy,deploy)
+
+$(call _target,deploy-remove): _$(_TARGET_PREFIX)deploy-script #~~ takes the stage off its servers
+	$(DEBUG_PREFIX)$(call _deploy,remove)
+
+$(call _target,deploy-restart): _$(_TARGET_PREFIX)deploy-script #~~ recreates the stage's application, e.g. after a `shared/` change
+	$(DEBUG_PREFIX)$(call _deploy,restart)
+
+$(call _target,deploy-restore): _$(_TARGET_PREFIX)deploy-script #~~ restores the databases from before the current release
+	$(DEBUG_PREFIX)$(call _deploy,restore)
+
+$(call _target,deploy-rollback): _$(_TARGET_PREFIX)deploy-script #~~ goes back one release, further with each call
+	$(DEBUG_PREFIX)$(call _deploy,rollback)
+
+$(call _target,deploy-shared): _$(_TARGET_PREFIX)deploy-script #~~ recreates the services the stage's servers share
+	$(DEBUG_PREFIX)$(call _deploy,shared)
+
+$(call _target,deploy-unlock): _$(_TARGET_PREFIX)deploy-script #~~ clears the lock a killed deploy left
+	$(DEBUG_PREFIX)$(call _deploy,unlock)
+
+endif # /deploy
+
+#---v sites
+
+ifneq ($(_HAS_SITES),) # sites
+
+_SITES_DIR  = $(_CONFIG_DIR)/caddy/$(_CURRENT_ENV)
+_SITE_NAMES = $(foreach KEY,$(filter-out %_HANDLER,$(filter CADDY_SITE_%,$(_DOTENV_KEYS))),$(if $($(KEY)),$(KEY:CADDY_SITE_%=%)))
+
+#**
+#* The addresses a site's `CADDY_SITE_<NAME>` lists, its main one first.
+#*
+#* parameters:
+#*   name: string
+#*
+#* returns: list<string>
+#*
+define _get_site_addresses
+$(subst $(_COMMA), ,$(CADDY_SITE_$1))
+endef
+
+#**
+#* The command writing a site's Caddyfile, its first address serving and the others redirecting to it.
+#*
+#* parameters:
+#*   name: string
+#*
+#* returns: string
+#*
+define _write_site
+$(if $(CADDY_SITE_$1_HANDLER),,$(error [$(_LABEL)] `CADDY_SITE_$1_HANDLER` is empty. Set the directive for \
+	`CADDY_SITE_$1`, e.g. `reverse_proxy acme-admin:8080`))file=$(call _quoted,$(_SITES_DIR))/$$(printf '%s' '$1' \
+	| $(TR) '[:upper:]_' '[:lower:]-').caddyfile \
+	&& printf '%s {\n\timport forge-headers\n\t%s\n}\n' $(call _quoted,$(firstword $(call _get_site_addresses,$1))) \
+		$(call _quoted,$(CADDY_SITE_$1_HANDLER)) >"$$file" \
+	$(if $(word 2,$(call _get_site_addresses,$1)),&& printf '\n%s {\n\tredir {scheme}://%s{uri} permanent\n}\n' \
+		$(call _quoted,$(subst $(_SPACE),$(_COMMA)$(_SPACE),$(wordlist 2,$(words $(call _get_site_addresses,$1)),$(call \
+		_get_site_addresses,$1)))) \
+		$(call _quoted,$(firstword $(call _get_site_addresses,$1))) >>"$$file")
+endef
+
+_$(_TARGET_PREFIX)sites-stage:
+	$(DEBUG_PREFIX)$(RM) -f $(call _quoted,$(_SITES_DIR))/*.caddyfile $(if $(_SITE_NAMES),&& $(MKDIR) -p $(call _quoted,$(_SITES_DIR)) \
+		$(foreach NAME,$(_SITE_NAMES),&& $(call _write_site,$(NAME))))
+
+$(call _target,sites): #~~ writes the Caddy sites each stage's `CADDY_SITE_*` names
+	+$(DEBUG_PREFIX)$(foreach STAGE,$(_CONFIG_STAGES),$(call _run_in_stage,$(STAGE),_$(_TARGET_PREFIX)sites-stage) && ):
+
+endif # /sites
+
+#---v dependencies
+
+MINIMUM_RELEASE_AGE ?= 604800#~~ seconds a version must be out before Bun or Composer installs it, empty for no wait
 
 ifneq ($(_HAS_PHP),) # php
 
-#--- php
+#---v php
 
 PHP_EXTENSIONS ?= $(_PHP_EXTENSIONS)#vv #~~ extensions the PHP tools read
+CONSOLE        ?= $(PHP) ./bin/console#~~ command that runs Symfony's console
+
+ifneq ($(_HAS_ASSET_MAPPER),)
+$(call _target,asset-map-compile): #~~ compiles the assets AssetMapper serves #vv
+	$(DEBUG_PREFIX)$(CONSOLE) asset-map:compile $(ARGS)
+endif
 
 #--- composer
 
@@ -2458,17 +3334,17 @@ $(call _target,composer-audit): #~~ checks the Composer lock file for known vuln
 endif
 
 $(call _target,composer-list): #~~ lists the files the composer package would ship #vv
-	$(DEBUG_PREFIX)$(call _in_scratch_directory,$(COMPOSER) archive --quiet --format=tar --dir="$$app_scratch_directory" --file=package \
-		&& $(TAR) -tf "$$scratch_directory/package.tar")
+	$(TRACE_PREFIX)$(call _spinner,$(call _in_scratch_directory,$(COMPOSER) archive --quiet --format=tar --dir="$$app_scratch_directory" --file=package \
+		&& $(TAR) -tf "$$scratch_directory/package.tar"))
 
 $(call _target,composer-pack): #~~ packs the composer package to `./.local/<VENDOR>/<PACKAGE>` #vvv
-	$(DEBUG_PREFIX)$(call _in_scratch_directory,$(RM) -rf '$(_COMPOSER_PACKAGE_DIR)' \
+	$(TRACE_PREFIX)$(call _spinner,$(call _in_scratch_directory,$(RM) -rf '$(_COMPOSER_PACKAGE_DIR)' \
 		&& $(MKDIR) -p '$(_COMPOSER_PACKAGE_DIR)' \
 		&& $(COMPOSER) archive --quiet --format=tar --dir="$$app_scratch_directory" --file=package \
-		&& $(TAR) -xf "$$scratch_directory/package.tar" -C '$(_COMPOSER_PACKAGE_DIR)')
+		&& $(TAR) -xf "$$scratch_directory/package.tar" -C '$(_COMPOSER_PACKAGE_DIR)'))
 
 $(call _target,composer-print): #~~ prints the resolved `composer` configuration #vv
-	$(DEBUG_PREFIX)$(COMPOSER) config --list $(COMPOSER_FLAGS) $(ARGS)
+	$(TRACE_PREFIX)$(call _spinner,$(COMPOSER) config --list $(COMPOSER_FLAGS) $(ARGS))
 
 _$(_TARGET_PREFIX)composer-install:
 	$(TRACE_PREFIX)$(call _spinner,$(_COMPOSER_INSTALL))
@@ -2509,38 +3385,39 @@ _PHP_UNIT_WRITE_FALLBACK = $(if $(_IS_PHP_UNIT_FALLBACK),$(MKDIR) -p '$(call _ho
 	&& $(call _write_for_layout,'$(call _host_path,$(PHP_UNIT_CONFIG))','$(call _host_path,$(_PHP_UNIT_RUN_CONFIG))') \
 	|| exit $(BRNSHKR_CONFIG_ERROR_CODE),:)
 
-_LAYERED_CONFIGS += $(if $(wildcard $(CURDIR)/tests),$(call _when_tracked,$(call _layered,$(PHP_UNIT_CONFIG),xml),$(PHP_EXTENSIONS)))
+_LAYERED_CONFIGS += $(if $(wildcard $(CURDIR)/tests),$(call _when_in_project,$(call _layered,$(PHP_UNIT_CONFIG),xml),$(PHP_EXTENSIONS)))
 
 _$(_TARGET_PREFIX)assert-pest:
 	$(TRACE_PREFIX)test -x '$(call _host_path,$(_PEST_BINARY))' || { \
-		$(call log,`pest` is not installed.,$(COLOR_ERROR)) >&2; \
-		$(call log,Require `pestphp/pest` or run `make $(call _target,phpunit)` to use the runner this project has.,$(COLOR_NOTICE)) >&2; \
+		$(call log,`pest` is not installed.,$(COLOR_ERROR)); \
+		$(call log,Require `pestphp/pest` or run `make $(call _target,phpunit)` to use the runner this project has.,$(COLOR_NOTICE)); \
 		exit $(BRNSHKR_CONFIG_ERROR_CODE); \
 	}
 
+$(call _target,pest): PHP_UNIT  = $(PEST)
+$(call _target,pest): _GOAL    := $(call _target,pest)
 $(call _target,pest): _$(_TARGET_PREFIX)assert-pest $(call _target,phpunit) #~~ runs the PHP tests through `pest` in particular #vvv
-$(call _target,pest): PHP_UNIT = $(PEST)
-$(call _target,pest): _GOAL := $(call _target,pest)
 
+$(call _target,pest-coverage): PHP_UNIT  = $(PEST)
+$(call _target,pest-coverage): _GOAL    := $(call _target,pest-coverage)
 $(call _target,pest-coverage): _$(_TARGET_PREFIX)assert-pest $(call _target,phpunit-coverage) #~~ runs them through `pest` and reports its coverage #vvv
-$(call _target,pest-coverage): PHP_UNIT = $(PEST)
-$(call _target,pest-coverage): _GOAL := $(call _target,pest-coverage)
 
+$(call _target,pest-debug): PHP_UNIT  = $(PEST)
+$(call _target,pest-debug): _GOAL    := $(call _target,pest-debug)
 $(call _target,pest-debug): _$(_TARGET_PREFIX)assert-pest $(call _target,phpunit) #~~ runs them through `pest` with debugging information #vvv
-$(call _target,pest-debug): PHP_UNIT = $(PEST)
-$(call _target,pest-debug): _GOAL := $(call _target,pest-debug)
 
+$(call _target,pest-list): PHP_UNIT  = $(PEST)
+$(call _target,pest-list): _GOAL    := $(call _target,pest-list)
 $(call _target,pest-list): _$(_TARGET_PREFIX)assert-pest $(call _target,phpunit-list) #~~ lists the tests `pest` collects #vvv
-$(call _target,pest-list): PHP_UNIT = $(PEST)
-$(call _target,pest-list): _GOAL := $(call _target,pest-list)
 
+$(call _target,pest-update): PHP_UNIT  = $(PEST)
+$(call _target,pest-update): _GOAL    := $(call _target,pest-update)
 $(call _target,pest-update): _$(_TARGET_PREFIX)assert-pest $(call _target,phpunit-update) #~~ runs them through `pest` and updates their snapshots #vvv
-$(call _target,pest-update): PHP_UNIT = $(PEST)
-$(call _target,pest-update): _GOAL := $(call _target,pest-update)
 
+$(foreach GOAL,phpunit phpunit-coverage phpunit-list phpunit-update,$(call _target,$(GOAL))): export _LAYOUT_AWK = $(_LAYOUT_AWK_SOURCE)
 $(call _target,phpunit): #~~ runs the PHP tests
 ifneq ($(_TEST_STAGE_TO_ENTER),) # test stage
-	$(DEBUG_PREFIX)$(call _run_in_stage,$(_TEST_STAGE_TO_ENTER),$(_GOAL))
+	+$(DEBUG_PREFIX)$(call _run_in_stage,$(_TEST_STAGE_TO_ENTER),$(_GOAL))
 else
 	$(TRACE_PREFIX)$(call _require_file,$(PHP_UNIT_CONFIG),PHP_UNIT_CONFIG)
 	$(TRACE_PREFIX)$(_PHP_UNIT_WRITE_FALLBACK)
@@ -2550,7 +3427,7 @@ endif # /test stage
 
 $(call _target,phpunit-coverage): #~~ runs the PHP tests and reports how much source they reach #v
 ifneq ($(_TEST_STAGE_TO_ENTER),) # test stage
-	$(DEBUG_PREFIX)$(call _run_in_stage,$(_TEST_STAGE_TO_ENTER),$(_GOAL))
+	+$(DEBUG_PREFIX)$(call _run_in_stage,$(_TEST_STAGE_TO_ENTER),$(_GOAL))
 else
 	$(TRACE_PREFIX)$(call _require_file,$(PHP_UNIT_CONFIG),PHP_UNIT_CONFIG)
 	$(TRACE_PREFIX)$(_PHP_UNIT_WRITE_FALLBACK)
@@ -2559,26 +3436,24 @@ else
 	$(TRACE_PREFIX)$(if $(or $(_IS_PEST),$(if $(_PHP_UNIT_FLOORS),,1)),:,$(foreach FLOOR,$(_PHP_UNIT_FLOORS),$(call _require_coverage,$(call _host_path,$(PHP_UNIT_COVERAGE_FILE)),$(firstword $(subst =, ,$(FLOOR))),$(lastword $(subst =, ,$(FLOOR))),PHP_UNIT_COVERAGE_FILE)$(_NEWLINE)))
 endif # /test stage
 
-$(call _target,phpunit-debug): $(call _target,phpunit) #~~ runs the PHP tests with debugging information, not progress #vvv
 $(call _target,phpunit-debug): _GOAL := $(call _target,phpunit-debug)
+$(call _target,phpunit-debug): $(call _target,phpunit) #~~ runs the PHP tests with debugging information, not progress #vvv
 
 $(call _target,phpunit-list): #~~ lists the tests the runner collects #vv
 	$(TRACE_PREFIX)$(call _require_file,$(PHP_UNIT_CONFIG),PHP_UNIT_CONFIG)
 	$(TRACE_PREFIX)$(_PHP_UNIT_WRITE_FALLBACK)
-	$(DEBUG_PREFIX)$(PHP_UNIT) --configuration $(_PHP_UNIT_RUN_CONFIG) $(ARGS) --list-tests
+	$(TRACE_PREFIX)$(call _spinner,$(PHP_UNIT) --configuration $(_PHP_UNIT_RUN_CONFIG) $(ARGS) --list-tests)
 
+$(call _target,phpunit-update): _FORWARDED_KEYS         += UPDATE_SNAPSHOTS
+$(call _target,phpunit-update): export UPDATE_SNAPSHOTS  = true
 $(call _target,phpunit-update): #~~ runs the PHP tests and updates their snapshots #v
 ifneq ($(_TEST_STAGE_TO_ENTER),) # test stage
-	$(DEBUG_PREFIX)$(call _run_in_stage,$(_TEST_STAGE_TO_ENTER),$(_GOAL))
+	+$(DEBUG_PREFIX)$(call _run_in_stage,$(_TEST_STAGE_TO_ENTER),$(_GOAL))
 else
 	$(TRACE_PREFIX)$(call _require_file,$(PHP_UNIT_CONFIG),PHP_UNIT_CONFIG)
 	$(TRACE_PREFIX)$(_PHP_UNIT_WRITE_FALLBACK)
 	$(DEBUG_PREFIX)$(_PHP_UNIT_UPDATE) --configuration $(_PHP_UNIT_RUN_CONFIG) $(PHP_UNIT_FLAGS) $(PHP_UNIT_SNAPSHOT_FLAGS) $(ARGS)
 endif # /test stage
-$(call _target,phpunit-update): export UPDATE_SNAPSHOTS = true
-$(call _target,phpunit-update): _FORWARDED_KEYS += UPDATE_SNAPSHOTS
-
-$(foreach GOAL,phpunit phpunit-coverage phpunit-list phpunit-update,$(call _target,$(GOAL))): export _LAYOUT_AWK = $(_LAYOUT_AWK_SOURCE)
 
 endif # /phpunit
 
@@ -2588,20 +3463,26 @@ ifneq ($(_HAS_PHPSTAN),) # phpstan
 
 PHP_STAN        ?= $(RUN) $(APP_DIR)/$(_COMPOSER_BIN_DIR)/phpstan#v #~~ command that runs `phpstan`
 PHP_STAN_CONFIG ?= $(call _config,$(APP_DIR)/$(_CONFIG_DIR)/phpstan.php $(APP_DIR)/$(_CONFIG_DIR)/phpstan.dist.php,php)#v #~~ path to `phpstan` config
-PHP_STAN_FLAGS  ?= --memory-limit=-1 $(_ANSI_OPTION) $(if $(_IS_PROGRESS_HIDDEN),--no-progress) $(if $(_IS_DEBUG),-vvv,-vv)#v #~~ additional flags passed to `phpstan`
+PHP_STAN_FLAGS  ?= --memory-limit=-1 $(or $(_ANSI_OPTION),$(if $(MAKE_TERMOUT),--ansi)) $(if $(_IS_PROGRESS_HIDDEN),--no-progress) $(if $(_IS_DEBUG),-vvv,-vv)#v #~~ additional flags passed to `phpstan`
 
 _PHP_STAN_ARGS = $(if $(_COMMAND),$(ARGS),$(call _shell_quoted,$(call _without_option,--level,$(_ARGS))))
 
-_LAYERED_CONFIGS += $(call _when_tracked,$(call _layered,$(PHP_STAN_CONFIG),php),$(PHP_EXTENSIONS))
+_PHP_STAN_FIX = fix_output=$$($(PHP_STAN) $(_COMMAND) $(_PHP_STAN_ARGS) --configuration $(PHP_STAN_CONFIG) $(PHP_STAN_FLAGS) \
+	--no-progress --fix 2>&1); case "$$fix_output" in *'No fixable errors found'*) ;; *) printf '%s\n' "$$fix_output";; esac
 
-$(call _target,phpstan): #~~ analyzes the PHP code
-	$(TRACE_PREFIX)$(call _require_file,$(PHP_STAN_CONFIG),PHP_STAN_CONFIG)
-	$(TRACE_PREFIX)$(call _spinner,$(PHP_STAN) $(_COMMAND) $(_PHP_STAN_ARGS) --configuration $(PHP_STAN_CONFIG) $(PHP_STAN_FLAGS) $(_DEBUG_FLAG))
+_LAYERED_CONFIGS += $(call _when_in_project,$(call _layered,$(PHP_STAN_CONFIG),php),$(PHP_EXTENSIONS))
 
 $(call _target,phpstan): _COMMAND = analyze
+$(call _target,phpstan): #~~ fixes and analyzes the PHP code
+	$(TRACE_PREFIX)$(call _require_file,$(PHP_STAN_CONFIG),PHP_STAN_CONFIG)
+	$(TRACE_PREFIX)$(if $(_IS_DRY_RUN),:,$(_PHP_STAN_FIX))
+	$(TRACE_PREFIX)$(call _spinner,$(PHP_STAN) $(_COMMAND) $(_PHP_STAN_ARGS) --configuration $(PHP_STAN_CONFIG) $(PHP_STAN_FLAGS) $(_DEBUG_FLAG))
 
-$(call _target,phpstan-debug): $(call _target,phpstan) #~~ analyzes the PHP code with debug output #vvv
+$(call _target,phpstan-dry-run): _GOAL := $(call _target,phpstan-dry-run)
+$(call _target,phpstan-dry-run): $(call _target,phpstan) #~~ analyzes the PHP code without writing fixes #v
+
 $(call _target,phpstan-debug): _GOAL := $(call _target,phpstan-debug)
+$(call _target,phpstan-debug): $(call _target,phpstan) #~~ runs `phpstan` with debug output #vvv
 
 $(call _target,phpstan-group): #~~ counts the `phpstan` findings by identifier #v
 	$(TRACE_PREFIX)$(call _require_file,$(PHP_STAN_CONFIG),PHP_STAN_CONFIG)
@@ -2613,7 +3494,7 @@ $(call _target,phpstan-list): #~~ lists the files `phpstan` reads #vv
 
 $(call _target,phpstan-print): #~~ prints the resolved `phpstan` configuration #vv
 	$(TRACE_PREFIX)$(call _require_file,$(PHP_STAN_CONFIG),PHP_STAN_CONFIG)
-	$(DEBUG_PREFIX)$(PHP_STAN) dump-parameters --configuration $(PHP_STAN_CONFIG) $(_ANSI_OPTION) $(ARGS)
+	$(TRACE_PREFIX)$(call _spinner,$(PHP_STAN) dump-parameters --configuration $(PHP_STAN_CONFIG) $(_ANSI_OPTION) $(ARGS))
 
 $(call _target,phpstan-raw): #~~ analyzes the PHP code with raw output #vvv
 	$(TRACE_PREFIX)$(call _require_file,$(PHP_STAN_CONFIG),PHP_STAN_CONFIG)
@@ -2629,27 +3510,31 @@ PHP_CS_FIXER        ?= $(RUN) $(APP_DIR)/$(_COMPOSER_BIN_DIR)/php-cs-fixer#v #~~
 PHP_CS_FIXER_CONFIG ?= $(call _config,$(APP_DIR)/$(_CONFIG_DIR)/php-cs-fixer.php $(APP_DIR)/$(_CONFIG_DIR)/php-cs-fixer.dist.php,php)#v #~~ path to `php-cs-fixer` config
 PHP_CS_FIXER_FLAGS  ?= --show-progress=$(if $(_IS_PROGRESS_HIDDEN),none,dots) $(_ANSI_OPTION) $(if $(_IS_DEBUG),-vvv,-v)#v #~~ additional flags passed to `php-cs-fixer`
 
-_LAYERED_CONFIGS += $(call _when_tracked,$(call _layered,$(PHP_CS_FIXER_CONFIG),php),$(PHP_EXTENSIONS))
+_LAYERED_CONFIGS += $(call _when_in_project,$(call _layered,$(PHP_CS_FIXER_CONFIG),php),$(PHP_EXTENSIONS))
 
+ifneq ($(_HAS_TWIG_CS_FIXER),) # twig-cs-fixer
+$(call _target,php-cs-fixer) $(call _target,php-cs-fixer-group): _FORWARDED_KEYS                     += BRNSHKR_TWIG_CS_FIXER_CONFIG
+$(call _target,php-cs-fixer) $(call _target,php-cs-fixer-group): export BRNSHKR_TWIG_CS_FIXER_CONFIG  = $(TWIG_CS_FIXER_CONFIG)
+endif # /twig-cs-fixer
 $(call _target,php-cs-fixer): #~~ fixes the PHP coding style
 	$(TRACE_PREFIX)$(call _require_file,$(PHP_CS_FIXER_CONFIG),PHP_CS_FIXER_CONFIG)
 	$(TRACE_PREFIX)$(call _spinner,$(PHP_CS_FIXER) fix --config $(PHP_CS_FIXER_CONFIG) $(PHP_CS_FIXER_FLAGS) $(if $(_IS_DRY_RUN),--dry-run) $(_FIXER_ARGS))
 
-$(call _target,php-cs-fixer-dry-run): $(call _target,php-cs-fixer) #~~ shows the style fixes without writing them #v
 $(call _target,php-cs-fixer-dry-run): _GOAL := $(call _target,php-cs-fixer-dry-run)
+$(call _target,php-cs-fixer-dry-run): $(call _target,php-cs-fixer) #~~ shows the style fixes without writing them #v
 
 $(call _target,php-cs-fixer-group): #~~ counts the `php-cs-fixer` findings by fixer #v
 	$(TRACE_PREFIX)$(call _require_file,$(PHP_CS_FIXER_CONFIG),PHP_CS_FIXER_CONFIG)
-	$(TRACE_PREFIX)$(call _group,$(PHP_CS_FIXER) fix --config $(PHP_CS_FIXER_CONFIG) $(PHP_CS_FIXER_FLAGS) $(ARGS) --dry-run --format=json,appliedFixers,,name)
+	$(TRACE_PREFIX)$(call _group,$(PHP_CS_FIXER) fix --config $(PHP_CS_FIXER_CONFIG) $(PHP_CS_FIXER_FLAGS) $(ARGS) --dry-run --format=json $(if $(_GROUP_FORMAT),--diff),appliedFixers,,name)
 
 $(call _target,php-cs-fixer-list): #~~ lists the files `php-cs-fixer` reads #vv
 	$(TRACE_PREFIX)$(call _require_file,$(PHP_CS_FIXER_CONFIG),PHP_CS_FIXER_CONFIG)
-	$(TRACE_PREFIX)$(call _capture,$(PHP_CS_FIXER) list-files --config $(PHP_CS_FIXER_CONFIG) $(_ANSI_OPTION) 2>&1) \
-		| $(AWK) '/^'\''\.\/.*\.php'\''$$/ { sub(/^'\''\.\//, ""); sub(/'\''$$/, ""); print }'
+	$(TRACE_PREFIX)$(call _spinner,$(call _capture,$(PHP_CS_FIXER) list-files --config $(PHP_CS_FIXER_CONFIG) $(_ANSI_OPTION) 2>&1) \
+		| $(AWK) '/^'\''\.\/.*\.php'\''$$/ { sub(/^'\''\.\//, ""); sub(/'\''$$/, ""); print }')
 
 $(call _target,php-cs-fixer-print): #~~ prints the `php-cs-fixer` rules in use #vv
 	$(TRACE_PREFIX)$(call _require_file,$(PHP_CS_FIXER_CONFIG),PHP_CS_FIXER_CONFIG)
-	$(DEBUG_PREFIX)$(PHP_CS_FIXER) describe --config $(PHP_CS_FIXER_CONFIG) $(_ANSI_OPTION) -n @ $(ARGS)
+	$(TRACE_PREFIX)$(call _spinner,$(PHP_CS_FIXER) describe --config $(PHP_CS_FIXER_CONFIG) $(_ANSI_OPTION) -n @ $(ARGS))
 
 endif # /php-cs-fixer
 
@@ -2661,19 +3546,18 @@ RECTOR        ?= $(RUN) $(APP_DIR)/$(_COMPOSER_BIN_DIR)/rector#v #~~ command tha
 RECTOR_CONFIG ?= $(call _config,$(APP_DIR)/$(_CONFIG_DIR)/rector.php $(APP_DIR)/$(_CONFIG_DIR)/rector.dist.php,php)#v #~~ path to `rector` config
 RECTOR_FLAGS  ?= --memory-limit=-1 $(_ANSI_OPTION) $(if $(_IS_PROGRESS_HIDDEN),--no-progress-bar)#v #~~ additional flags passed to `rector`
 
-_LAYERED_CONFIGS += $(call _when_tracked,$(call _layered,$(RECTOR_CONFIG),php),$(PHP_EXTENSIONS))
+_LAYERED_CONFIGS += $(call _when_in_project,$(call _layered,$(RECTOR_CONFIG),php),$(PHP_EXTENSIONS))
 
+$(call _target,rector): _COMMAND = process
 $(call _target,rector): #~~ refactors the PHP code
 	$(TRACE_PREFIX)$(call _require_file,$(RECTOR_CONFIG),RECTOR_CONFIG)
 	$(TRACE_PREFIX)$(call _spinner,$(RECTOR) $(_COMMAND) $(_FIXER_ARGS) --config $(RECTOR_CONFIG) $(RECTOR_FLAGS) $(if $(_IS_DRY_RUN),--dry-run) $(_DEBUG_FLAG))
 
-$(call _target,rector): _COMMAND = process
-
-$(call _target,rector-debug): $(call _target,rector) #~~ refactors the PHP code with debug output #vvv
 $(call _target,rector-debug): _GOAL := $(call _target,rector-debug)
+$(call _target,rector-debug): $(call _target,rector) #~~ refactors the PHP code with debug output #vvv
 
-$(call _target,rector-dry-run): $(call _target,rector) #~~ shows the refactorings without writing them #v
 $(call _target,rector-dry-run): _GOAL := $(call _target,rector-dry-run)
+$(call _target,rector-dry-run): $(call _target,rector) #~~ shows the refactorings without writing them #v
 
 $(call _target,rector-group): #~~ counts the `rector` findings by rule #v
 	$(TRACE_PREFIX)$(call _require_file,$(RECTOR_CONFIG),RECTOR_CONFIG)
@@ -2681,13 +3565,12 @@ $(call _target,rector-group): #~~ counts the `rector` findings by rule #v
 
 $(call _target,rector-list): #~~ lists the files `rector` reads #vv
 	$(TRACE_PREFIX)$(call _require_file,$(RECTOR_CONFIG),RECTOR_CONFIG)
-	$(TRACE_PREFIX)$(call _capture,$(RECTOR) process --config $(RECTOR_CONFIG) --debug --dry-run) | $(AWK) '/\[file\]/ { sub(".*\\[file\\] $(APP_DIR)/", ""); if (/\.php$$/) print }'
+	$(TRACE_PREFIX)$(call _spinner,$(call _capture,$(RECTOR) process --config $(RECTOR_CONFIG) --debug --dry-run) | $(AWK) '/\[file\]/ { sub(".*\\[file\\] $(APP_DIR)/", ""); if (/\.php$$/) print }')
 
+$(call _target,rector-print): export _RULES_PROGRAM = $(_RULES_PROGRAM_SOURCE)
 $(call _target,rector-print): #~~ prints the `rector` rules in use #vv
 	$(TRACE_PREFIX)$(call _require_file,$(RECTOR_CONFIG),RECTOR_CONFIG)
 	$(TRACE_PREFIX)$(call _php_program,_RULES_PROGRAM,rector $(RECTOR_CONFIG) '$(_INLINE_CODE_URL)' $(APP_DIR) $(CURDIR))
-
-$(call _target,rector-print): export _RULES_PROGRAM = $(_RULES_PROGRAM_SOURCE)
 
 endif # /rector
 
@@ -2700,40 +3583,113 @@ TWIG_CS_FIXER_CONFIG     ?= $(call _config,$(APP_DIR)/$(_CONFIG_DIR)/twig-cs-fix
 TWIG_CS_FIXER_FLAGS      ?= $(if $(_IS_DEBUG),-vvv --debug,-v) $(_ANSI_OPTION)#v #~~ additional flags passed to `twig-cs-fixer`
 TWIG_CS_FIXER_EXTENSIONS ?= $(_TWIG_CS_FIXER_EXTENSIONS)#vv #~~ extensions `twig-cs-fixer` reads
 
-_LAYERED_CONFIGS += $(call _when_tracked,$(call _layered,$(TWIG_CS_FIXER_CONFIG),php),$(TWIG_CS_FIXER_EXTENSIONS))
+_LAYERED_CONFIGS += $(call _when_in_project,$(call _layered,$(TWIG_CS_FIXER_CONFIG),php),$(TWIG_CS_FIXER_EXTENSIONS))
 
 $(call _target,twig-cs-fixer): #~~ fixes the Twig coding style
 	$(TRACE_PREFIX)$(call _require_file,$(TWIG_CS_FIXER_CONFIG),TWIG_CS_FIXER_CONFIG)
 	$(TRACE_PREFIX)$(call _spinner,$(TWIG_CS_FIXER) lint $(if $(_IS_DRY_RUN),,--fix) --config $(TWIG_CS_FIXER_CONFIG) $(TWIG_CS_FIXER_FLAGS) $(_DEBUG_FLAG) $(_FIXER_ARGS))
 
-$(call _target,twig-cs-fixer-debug): $(call _target,twig-cs-fixer) #~~ fixes the Twig coding style with debug output #vvv
 $(call _target,twig-cs-fixer-debug): _GOAL := $(call _target,twig-cs-fixer-debug)
+$(call _target,twig-cs-fixer-debug): $(call _target,twig-cs-fixer) #~~ fixes the Twig coding style with debug output #vvv
 
-$(call _target,twig-cs-fixer-dry-run): $(call _target,twig-cs-fixer) #~~ shows the Twig style fixes without writing them #v
 $(call _target,twig-cs-fixer-dry-run): _GOAL := $(call _target,twig-cs-fixer-dry-run)
+$(call _target,twig-cs-fixer-dry-run): $(call _target,twig-cs-fixer) #~~ shows the Twig style fixes without writing them #v
 
 $(call _target,twig-cs-fixer-group): #~~ counts the `twig-cs-fixer` findings by rule #v
 	$(TRACE_PREFIX)$(call _require_file,$(TWIG_CS_FIXER_CONFIG),TWIG_CS_FIXER_CONFIG)
 	$(TRACE_PREFIX)$(call _group,$(TWIG_CS_FIXER) lint --config $(TWIG_CS_FIXER_CONFIG) --report gitlab $(ARGS),check_name,description,path)
 
+$(call _target,twig-cs-fixer-print): export _RULES_PROGRAM = $(_RULES_PROGRAM_SOURCE)
 $(call _target,twig-cs-fixer-print): #~~ prints the `twig-cs-fixer` rules in use #vv
 	$(TRACE_PREFIX)$(call _require_file,$(TWIG_CS_FIXER_CONFIG),TWIG_CS_FIXER_CONFIG)
 	$(TRACE_PREFIX)$(call _php_program,_RULES_PROGRAM,twig-cs-fixer $(TWIG_CS_FIXER_CONFIG) '$(_INLINE_CODE_URL)' $(APP_DIR) $(CURDIR))
 
-$(call _target,twig-cs-fixer-print): export _RULES_PROGRAM = $(_RULES_PROGRAM_SOURCE)
-
-ifneq ($(_HAS_PHP_CS_FIXER),) # php-cs-fixer
-$(call _target,php-cs-fixer) $(call _target,php-cs-fixer-group): export BRNSHKR_TWIG_CS_FIXER_CONFIG = $(TWIG_CS_FIXER_CONFIG)
-$(call _target,php-cs-fixer) $(call _target,php-cs-fixer-group): _FORWARDED_KEYS += BRNSHKR_TWIG_CS_FIXER_CONFIG
-endif # /php-cs-fixer
-
 endif # /twig-cs-fixer
+
+#--- mate
+
+ifneq ($(_HAS_MATE),) # mate
+
+MATE                  ?= $(RUN) $(APP_DIR)/$(_COMPOSER_BIN_DIR)/mate#v #~~ command that runs `mate`
+MATE_TOON_COMMANDS    ?= $(_MATE_TOON_COMMANDS)#vv #~~ mate commands that answer in TOON unless `--format` is given
+_MATE_EXTENSIONS      := $(APP_DIR)/mate/extensions.php
+_MATE_DISABLED_SKILLS := $(_BRNSHKR_CACHE_DIR)/mate-disabled-skills
+
+_MATE_TOON_COMMANDS := debug:capabilities \
+	debug:extensions \
+	resources:read \
+	skills:install \
+	skills:list \
+	skills:validate \
+	tools:call \
+	tools:inspect \
+	tools:list
+
+_MATE_FORMAT = $(if $(and $(wildcard $(CURDIR)/$(_COMPOSER_VENDOR_DIR)/helgesverre/toon),$(filter $(MATE_TOON_COMMANDS),$(firstword $(_ARGS)))),$(if $(filter --format --format=%,$(_ARGS)),,--format=toon))
+
+#**
+#* Turns this extension's skills on or off to match the project.
+#*
+#* returns: void
+#*
+define _sync_mate_skills
+record_path='$(call _host_path,$(CURDIR)/$(_MATE_DISABLED_SKILLS))'; \
+$(MKDIR) -p "$${record_path%/*}" && : >"$$record_path.next" || exit $(BRNSHKR_CONFIG_ERROR_CODE); \
+if [ -r "$$record_path" ]; then \
+	while read -r skill_name reason; do \
+		case "$$reason" in \
+			makefile$(if $(_COMMITLINT_NAME),|commitlint)) $(MATE) skills:enable --quiet "$$skill_name" || exit $(BRNSHKR_CONFIG_ERROR_CODE);; \
+			*) printf '%s %s\n' "$$skill_name" "$$reason" >>"$$record_path.next";; \
+		esac; \
+	done <"$$record_path"; \
+fi; \
+$(if $(_COMMITLINT_NAME),,if $(MATE) skills:list --format=json | $(AWK) \
+	'/"original_name": "brnshkr-commit-message"/ { is_found = 1 } is_found && /"enabled":/ { is_enabled = $$2 == "true,"; exit } END { exit !is_enabled }'; then \
+	$(MATE) skills:disable --quiet brnshkr-commit-message && printf '%s\n' 'brnshkr-commit-message commitlint' >>"$$record_path.next" \
+		|| exit $(BRNSHKR_CONFIG_ERROR_CODE); \
+fi;) \
+if [ -s "$$record_path.next" ]; then $(MV) "$$record_path.next" "$$record_path"; else $(RM) -f "$$record_path.next" "$$record_path"; fi
+endef
+
+_$(_TARGET_PREFIX)print-variables:
+	$(TRACE_PREFIX)$(foreach NAME,$(_PRINTED_VARIABLES),printf '%s=%s\n' '$(NAME)' $(call _quoted,$($(NAME)));)
+
+$(call _target,mate): export _MATE_ARGS = $(_ARGS)
+$(call _target,mate): #~~ runs mate where the tools run, answering in TOON where `helgesverre/toon` is installed
+	$(DEBUG_PREFIX)set -f; set --; for word in $$_MATE_ARGS; do \
+		decoded_word=$$(printf '%s' "$$word" | $(TR) '\037\036' ' \n'); \
+		set -- "$$@" "$$decoded_word"; \
+	done; \
+	$(MATE) "$$@" $(_MATE_FORMAT)
+
+$(call _target,discover): #~~ refreshes what mate generates for agents
+	$(DEBUG_PREFIX)$(MATE) discover $(ARGS)
+	$(if $(wildcard $(call _host_path,$(_MATE_EXTENSIONS))),,$(DEBUG_PREFIX)$(MATE) discover --quiet $(ARGS))
+	$(DEBUG_PREFIX)$(call _sync_mate_skills)
+	$(if $(_PHP_CS_FIXER_NAME),$(DEBUG_PREFIX)[ ! -r '$(call _host_path,$(_MATE_EXTENSIONS))' ] \
+		|| $(MAKE) --no-print-directory $(call _target,php-cs-fixer) $(_MATE_EXTENSIONS))
+	$(DEBUG_PREFIX)if [ ! -r '$(call _host_path,$(_MATE_EXTENSIONS))' ]; then \
+		$(call log,No `%s` to post-process.,$(COLOR_NOTICE),'$(call _named_path,$(_MATE_EXTENSIONS))'); \
+	else \
+		$(AWK) '\
+				/This file is managed by/,/^$$/ { next } \
+				/^\/\*\*$$/,/^ \*\/$$/ { next } \
+				/^return/ { print "/**\n * @internal\n */" } \
+				1 \
+			' '$(call _host_path,$(_MATE_EXTENSIONS))' > '$(call _host_path,$(_MATE_EXTENSIONS)).tmp' \
+			&& $(MV) '$(call _host_path,$(_MATE_EXTENSIONS)).tmp' '$(call _host_path,$(_MATE_EXTENSIONS))' \
+			&& $(call log,Discovery finished.,$(COLOR_SUCCESS)); \
+	fi
+
+endif # /mate
 
 endif # /php
 
 ifneq ($(_HAS_JS),) # js
 
 #--- bun
+
+ifneq ($(_HAS_BUN),) # bun
 
 BUN             ?= $(RUN) bun#v #~~ command that runs `bun`
 BUN_FLAGS       ?= --bun#v #~~ flags passed to `bun` before the command
@@ -2750,18 +3706,23 @@ $(call _target,bun-audit): #~~ checks the Bun lock file for known vulnerabilitie
 	$(TRACE_PREFIX)$(call _spinner,$(BUN) audit $(BUN_AUDIT_FLAGS) $(ARGS))
 endif
 
+ifneq ($(_HAS_BUN_BUILD),)
+$(call _target,bun-build): #~~ runs the `build` script of `package.json` #vv
+	$(TRACE_PREFIX)$(call _spinner,$(BUN) $(BUN_FLAGS) run build $(ARGS))
+endif
+
 $(call _target,bun-list): #~~ lists the files the bun package would ship #vv
-	$(TRACE_PREFIX)$(call _capture,NO_COLOR=1 $(BUN) pm pack --dry-run) | $(AWK) '/^packed /{ print $$3 }'
+	$(TRACE_PREFIX)$(call _spinner,$(call _capture,$(call _with_package_version,NO_COLOR=1 $(BUN) pm pack --dry-run)) | $(AWK) '/^packed /{ print $$3 }')
 
 $(call _target,bun-pack): #~~ packs the bun package to `./.local/<VENDOR>/<PACKAGE>` #vvv
-	$(DEBUG_PREFIX)$(call _in_scratch_directory,$(RM) -rf '$(_BUN_PACKAGE_DIR)' \
+	$(TRACE_PREFIX)$(call _spinner,$(call _in_scratch_directory,$(RM) -rf '$(_BUN_PACKAGE_DIR)' \
 		&& $(MKDIR) -p '$(_BUN_PACKAGE_DIR)' \
-		&& $(BUN) pm pack --quiet --filename "$$app_scratch_directory/package.tgz" >/dev/null \
-		&& $(TAR) -xzf "$$scratch_directory/package.tgz" -C '$(_BUN_PACKAGE_DIR)' --strip-components 1)
+		&& ($(call _with_package_version,$(BUN) pm pack --quiet --filename "$$app_scratch_directory/package.tgz" >/dev/null)) \
+		&& $(TAR) -xzf "$$scratch_directory/package.tgz" -C '$(_BUN_PACKAGE_DIR)' --strip-components 1))
 
 ifneq ($(_HAS_BUN_INSPECT),) # bun-inspect
 
-NODE_MODULES_INSPECTOR       ?= $(if $(_HAS_CONTAINER),$(call _serve_in,$(APP_SERVICE),$(NODE_MODULES_INSPECTOR_PORT)) bun,$(BUN)) $(BUN_FLAGS) x node-modules-inspector#v #~~ command that runs `node-modules-inspector`
+NODE_MODULES_INSPECTOR       ?= $(if $(_HAS_CONTAINER),$(call _serve_in,$(_TOOL_SERVICE),$(NODE_MODULES_INSPECTOR_PORT)) bun,$(BUN)) $(BUN_FLAGS) x node-modules-inspector#v #~~ command that runs `node-modules-inspector`
 NODE_MODULES_INSPECTOR_PORT  ?= 9999#v #~~ port `node-modules-inspector` serves on
 NODE_MODULES_INSPECTOR_FLAGS ?= #v #~~ additional flags passed to `node-modules-inspector`
 
@@ -2773,11 +3734,13 @@ endif # /bun-inspect
 _$(_TARGET_PREFIX)bun-install:
 	$(TRACE_PREFIX)$(call _spinner,$(_BUN_INSTALL))
 
+endif # /bun
+
 #--- commitlint
 
 ifneq ($(_HAS_COMMITLINT),) # commitlint
 
-COMMITLINT        ?= $(BUN) $(BUN_FLAGS) x commitlint#v #~~ command that runs `commitlint`
+COMMITLINT        ?= $(JS_EXEC) commitlint#v #~~ command that runs `commitlint`
 COMMITLINT_CONFIG ?= $(call _config,$(APP_DIR)/$(_CONFIG_DIR)/commitlint.mjs $(APP_DIR)/$(_CONFIG_DIR)/commitlint.dist.mjs,js)#v #~~ path to `commitlint` config
 COMMITLINT_RANGE  ?= $(if $(_CI_RANGE_START),$(_CI_RANGE_START)..HEAD)#vv #~~ commit range to lint, as `<from>..<to>`, read from GitHub and GitLab CI
 COMMITLINT_SOURCE ?= $(if $(COMMITLINT_RANGE),--from $(word 1,$(_COMMITLINT_PARTS)) --to $(or $(word 2,$(_COMMITLINT_PARTS)),HEAD),$(if $(wildcard $(CURDIR)/.git/COMMIT_EDITMSG),--edit,--last))#vv #~~ which messages `commitlint` reads
@@ -2790,12 +3753,12 @@ _GITHUB_PUSH_START = $(if $(wildcard $(GITHUB_EVENT_PATH)),$(shell $(AWK) \
 	'match($$0, /"before"[[:space:]]*:[[:space:]]*"[0-9a-f]+"/) { before = substr($$0, RSTART, RLENGTH); gsub(/.*"before"[[:space:]]*:[[:space:]]*"|"$$/, "", before); print before; exit }' \
 	'$(GITHUB_EVENT_PATH)'))
 
-_CI_RANGE_START = $(filter-out $(_EMPTY_COMMIT),$(firstword \
+_CI_RANGE_START = $(foreach COMMIT,$(filter-out $(_EMPTY_COMMIT),$(firstword \
 	$(if $(GITHUB_BASE_REF),origin/$(GITHUB_BASE_REF)) \
 	$(_GITHUB_PUSH_START) \
 	$(CI_MERGE_REQUEST_DIFF_BASE_SHA) \
 	$(CI_COMMIT_BEFORE_SHA) \
-))
+)),$(shell $(GIT) cat-file -e '$(COMMIT)^{commit}' 2>/dev/null && printf '%s' '$(COMMIT)'))
 
 _LAYERED_CONFIGS += $(call _layered,$(COMMITLINT_CONFIG),mjs)
 
@@ -2805,7 +3768,7 @@ $(call _target,commitlint): $(if $(filter --from --last,$(COMMITLINT_SOURCE)),_$
 
 $(call _target,commitlint-print): #~~ prints the resolved `commitlint` configuration #vv
 	$(TRACE_PREFIX)$(call _require_file,$(COMMITLINT_CONFIG),COMMITLINT_CONFIG)
-	$(DEBUG_PREFIX)$(COMMITLINT) --config $(COMMITLINT_CONFIG) $(COMMITLINT_FLAGS) --print-config $(ARGS)
+	$(TRACE_PREFIX)$(call _spinner,$(COMMITLINT) --config $(COMMITLINT_CONFIG) $(COMMITLINT_FLAGS) --print-config $(ARGS))
 
 endif # /commitlint
 
@@ -2813,30 +3776,30 @@ endif # /commitlint
 
 ifneq ($(_HAS_ESLINT),) # eslint
 
-ESLINT                ?= $(BUN) $(BUN_FLAGS) x eslint#v #~~ command that runs `eslint`
+ESLINT                ?= $(JS_EXEC) eslint#v #~~ command that runs `eslint`
 ESLINT_CONFIG         ?= $(call _config,$(APP_DIR)/$(_CONFIG_DIR)/eslint.ts $(APP_DIR)/$(_CONFIG_DIR)/eslint.mjs $(APP_DIR)/$(_CONFIG_DIR)/eslint.dist.mjs,js)#v #~~ path to `eslint` config
 ESLINT_CACHE          ?= $(APP_DIR)/$(_CACHE_DIR)/eslint.cache.json#v #~~ path to the `eslint` cache
 ESLINT_FLAGS          ?= --max-warnings 0 $(if $(_IS_DEBUG),--debug) $(if $(_IS_NO_COLOR),--no-color)#v #~~ additional flags passed to `eslint`
 unexport ESLINT_FLAGS  # NOTICE: ESLint reads this as its feature flags
 
-_ESLINT_OUTPUT := $(APP_DIR)/$(_CACHE_DIR)/eslint.output
+_ESLINT_OUTPUT := $(APP_DIR)/$(_BRNSHKR_CACHE_DIR)/eslint.output
 
 ESLINT_EXTENSIONS ?= $(_ESLINT_EXTENSIONS)#vv #~~ extensions `eslint` lints, set by its config's modules
 
-_LAYERED_CONFIGS += $(call _when_tracked,$(call _layered,$(ESLINT_CONFIG),mjs),$(ESLINT_EXTENSIONS))
+_LAYERED_CONFIGS += $(call _when_in_project,$(call _layered,$(ESLINT_CONFIG),mjs),$(ESLINT_EXTENSIONS))
 
 # NOTICE: ESLint writes through `--output-file` since Bun truncates its piped output
 $(call _target,eslint): #~~ lints and fixes the code
 	$(TRACE_PREFIX)$(call _require_file,$(ESLINT_CONFIG),ESLINT_CONFIG)
-	$(TRACE_PREFIX)$(call _spinner,$(RM) -f '$(call _host_path,$(_ESLINT_OUTPUT))'; \
+	$(TRACE_PREFIX)$(call _spinner,$(RM) -f '$(call _host_path,$(_ESLINT_OUTPUT))'$(if $(_IS_DRY_RUN), '$(call _host_path,$(ESLINT_CACHE))'); \
 		$(ESLINT) --config $(ESLINT_CONFIG) --cache --cache-location $(ESLINT_CACHE) $(ESLINT_FLAGS) --output-file $(_ESLINT_OUTPUT) $(_FIXER_ARGS) $(if $(_IS_DRY_RUN),,--fix); \
 		status=$$?; \
 		[ ! -r '$(call _host_path,$(_ESLINT_OUTPUT))' ] || $(CAT) '$(call _host_path,$(_ESLINT_OUTPUT))'; \
 		$(RM) -f '$(call _host_path,$(_ESLINT_OUTPUT))'; \
 		exit $$status)
 
-$(call _target,eslint-dry-run): $(call _target,eslint) #~~ lints the code without writing fixes #v
 $(call _target,eslint-dry-run): _GOAL := $(call _target,eslint-dry-run)
+$(call _target,eslint-dry-run): $(call _target,eslint) #~~ lints the code without writing fixes #v
 
 $(call _target,eslint-group): #~~ counts the `eslint` findings by rule #v
 	$(TRACE_PREFIX)$(call _require_file,$(ESLINT_CONFIG),ESLINT_CONFIG)
@@ -2845,22 +3808,22 @@ $(call _target,eslint-group): #~~ counts the `eslint` findings by rule #v
 $(call _target,eslint-print): #~~ prints the resolved `eslint` config for a file #vv
 	$(TRACE_PREFIX)$(call _require_file,$(ESLINT_CONFIG),ESLINT_CONFIG)
 	$(TRACE_PREFIX)$(call _require_file_argument,$(call _target,eslint-print))
-	$(DEBUG_PREFIX)$(ESLINT) --config $(ESLINT_CONFIG) --print-config $(ARGS)
+	$(TRACE_PREFIX)$(call _spinner,$(ESLINT) --config $(ESLINT_CONFIG) --print-config $(ARGS))
 
 ifneq ($(_HAS_ESLINT_INSPECT),) # eslint-inspect
 
-# NOTICE: runs on node since bun has no `module.registerHooks` (https://github.com/oven-sh/bun/issues/27369)
+# NOTICE: Runs on node since bun has no `module.registerHooks` (https://github.com/oven-sh/bun/issues/27369)
 ESLINT_CONFIG_INSPECTOR       ?= $(if $(_IS_ESLINT_INSPECT_SERVED),$(call _serve_in,$(NODE_SERVICE),$(ESLINT_CONFIG_INSPECTOR_PORT)) node $(APP_DIR),$(NODE) $(CURDIR))/node_modules/.bin/eslint-config-inspector#v #~~ command that runs `eslint-config-inspector`
 ESLINT_CONFIG_INSPECTOR_PORT  ?= 7777#v #~~ port `eslint-config-inspector` serves on
 ESLINT_CONFIG_INSPECTOR_FLAGS ?= #v #~~ additional flags passed to `eslint-config-inspector`
 
 $(call _target,eslint-inspect): #~~ opens `eslint-config-inspector` #v
 	$(TRACE_PREFIX)$(call _require_file,$(ESLINT_CONFIG),ESLINT_CONFIG)
-	$(DEBUG_PREFIX)$(ESLINT_CONFIG_INSPECTOR) --config $(ESLINT_CONFIG) --port $(ESLINT_CONFIG_INSPECTOR_PORT) $(ARGS) \
+	$(DEBUG_PREFIX)$(ESLINT_CONFIG_INSPECTOR) --config $(if $(_IS_ESLINT_INSPECT_SERVED),$(ESLINT_CONFIG),$(call _host_path,$(ESLINT_CONFIG))) --port $(ESLINT_CONFIG_INSPECTOR_PORT) $(ARGS) \
 		$(if $(filter %-stats,$(_GOAL)),--stats) $(if $(_IS_ESLINT_INSPECT_SERVED),$(_SERVE_FLAGS)) $(ESLINT_CONFIG_INSPECTOR_FLAGS)
 
-$(call _target,eslint-inspect-stats): $(call _target,eslint-inspect) #~~ opens `eslint-config-inspector` with a timed full lint #vv
 $(call _target,eslint-inspect-stats): _GOAL := $(call _target,eslint-inspect-stats)
+$(call _target,eslint-inspect-stats): $(call _target,eslint-inspect) #~~ opens `eslint-config-inspector` with a timed full lint #vv
 
 endif # /eslint-inspect
 
@@ -2870,7 +3833,7 @@ endif # /eslint
 
 ifneq ($(_HAS_MARKDOWNLINT),) # markdownlint
 
-MARKDOWNLINT            ?= $(BUN) $(BUN_FLAGS) x markdownlint-cli2#v #~~ command that runs `markdownlint-cli2`
+MARKDOWNLINT            ?= $(JS_EXEC) markdownlint-cli2#v #~~ command that runs `markdownlint-cli2`
 MARKDOWNLINT_CONFIG     ?= $(call _config,$(APP_DIR)/$(_CONFIG_DIR)/markdownlint.mjs $(APP_DIR)/$(_CONFIG_DIR)/markdownlint.dist.mjs,js)#v #~~ path to `markdownlint` config
 MARKDOWNLINT_GLOB       ?= $(call _brace_glob,$(MARKDOWNLINT_EXTENSIONS))#vv #~~ files `markdownlint` looks at
 MARKDOWNLINT_FLAGS      ?= #v #~~ additional flags passed to `markdownlint-cli2`
@@ -2879,7 +3842,7 @@ MARKDOWNLINT_EXTENSIONS ?= $(_MARKDOWNLINT_EXTENSIONS)#vv #~~ extensions `markdo
 _MARKDOWNLINT_VALUE_FLAGS := --config \
 	--configPointer
 
-_LAYERED_CONFIGS += $(call _when_tracked,$(call _layered,$(MARKDOWNLINT_CONFIG),mjs),$(MARKDOWNLINT_EXTENSIONS))
+_LAYERED_CONFIGS += $(call _when_in_project,$(call _layered,$(MARKDOWNLINT_CONFIG),mjs),$(MARKDOWNLINT_EXTENSIONS))
 
 $(call _target,markdownlint): #~~ lints and fixes the Markdown
 	$(TRACE_PREFIX)$(call _require_file,$(MARKDOWNLINT_CONFIG),MARKDOWNLINT_CONFIG)
@@ -2889,8 +3852,8 @@ $(call _target,markdownlint): #~~ lints and fixes the Markdown
 			$(_FIXER_ARGS), \
 			$(_FIXER_ARGS) '$(MARKDOWNLINT_GLOB)'))
 
-$(call _target,markdownlint-dry-run): $(call _target,markdownlint) #~~ lints the Markdown without writing fixes #v
 $(call _target,markdownlint-dry-run): _GOAL := $(call _target,markdownlint-dry-run)
+$(call _target,markdownlint-dry-run): $(call _target,markdownlint) #~~ lints the Markdown without writing fixes #v
 
 $(call _target,markdownlint-group): #~~ counts the `markdownlint` findings by rule #v
 	$(TRACE_PREFIX)$(call _require_file,$(MARKDOWNLINT_CONFIG),MARKDOWNLINT_CONFIG)
@@ -2902,7 +3865,7 @@ endif # /markdownlint
 
 ifneq ($(_HAS_STYLELINT),) # stylelint
 
-STYLELINT        ?= $(BUN) $(BUN_FLAGS) x stylelint#v #~~ command that runs `stylelint`
+STYLELINT        ?= $(JS_EXEC) stylelint#v #~~ command that runs `stylelint`
 STYLELINT_CONFIG ?= $(call _config,$(APP_DIR)/$(_CONFIG_DIR)/stylelint.mjs $(APP_DIR)/$(_CONFIG_DIR)/stylelint.dist.mjs,js)#v #~~ path to `stylelint` config
 STYLELINT_GLOB   ?= $(call _brace_glob,$(STYLELINT_EXTENSIONS))#vv #~~ files `stylelint` looks at
 STYLELINT_CACHE  ?= $(APP_DIR)/$(_CACHE_DIR)/stylelint.cache.json#v #~~ path to the `stylelint` cache
@@ -2916,12 +3879,9 @@ _STYLELINT_VALUE_FLAGS := --cache-location \
 	--custom-syntax \
 	--formatter \
 	--globby-options \
-	--go \
 	--ignore-path \
 	--ignore-pattern \
-	--ip \
 	--max-warnings \
-	--mw \
 	--output-file \
 	--stdin-filename \
 	--suppress-location \
@@ -2932,8 +3892,10 @@ _STYLELINT_VALUE_FLAGS := --cache-location \
 
 STYLELINT_EXTENSIONS ?= $(_STYLELINT_EXTENSIONS)#vv #~~ extensions `stylelint` parses, set by its config's syntaxes
 
-_LAYERED_CONFIGS += $(call _when_tracked,$(call _layered,$(STYLELINT_CONFIG),mjs),$(STYLELINT_EXTENSIONS))
+_LAYERED_CONFIGS += $(call _when_in_project,$(call _layered,$(STYLELINT_CONFIG),mjs),$(STYLELINT_EXTENSIONS))
 
+$(call _target,stylelint) $(call _target,stylelint-group): _FORWARDED_KEYS                 += BRNSHKR_STYLELINT_CONFIG
+$(call _target,stylelint) $(call _target,stylelint-group): export BRNSHKR_STYLELINT_CONFIG  = $(STYLELINT_CONFIG)
 $(call _target,stylelint): #~~ lints and fixes the styles
 	$(TRACE_PREFIX)$(call _require_file,$(STYLELINT_CONFIG),STYLELINT_CONFIG)
 	$(TRACE_PREFIX)$(call _spinner,$(STYLELINT) --config $(STYLELINT_CONFIG) --config-basedir $(APP_DIR) --cache --cache-location $(STYLELINT_CACHE) $(STYLELINT_FLAGS) \
@@ -2942,8 +3904,8 @@ $(call _target,stylelint): #~~ lints and fixes the styles
 			$(_FIXER_ARGS), \
 			$(_FIXER_ARGS) '$(STYLELINT_GLOB)'))
 
-$(call _target,stylelint-dry-run): $(call _target,stylelint) #~~ lints the styles without writing fixes #v
 $(call _target,stylelint-dry-run): _GOAL := $(call _target,stylelint-dry-run)
+$(call _target,stylelint-dry-run): $(call _target,stylelint) #~~ lints the styles without writing fixes #v
 
 $(call _target,stylelint-group): #~~ counts the `stylelint` findings by rule #v
 	$(TRACE_PREFIX)$(call _require_file,$(STYLELINT_CONFIG),STYLELINT_CONFIG)
@@ -2952,10 +3914,7 @@ $(call _target,stylelint-group): #~~ counts the `stylelint` findings by rule #v
 $(call _target,stylelint-print): #~~ prints the resolved `stylelint` config for a file #vv
 	$(TRACE_PREFIX)$(call _require_file,$(STYLELINT_CONFIG),STYLELINT_CONFIG)
 	$(TRACE_PREFIX)$(call _require_file_argument,$(call _target,stylelint-print),$(_STYLELINT_VALUE_FLAGS))
-	$(DEBUG_PREFIX)$(STYLELINT) --config $(STYLELINT_CONFIG) --print-config $(ARGS)
-
-$(call _target,stylelint) $(call _target,stylelint-group): export BRNSHKR_STYLELINT_CONFIG = $(STYLELINT_CONFIG)
-$(call _target,stylelint) $(call _target,stylelint-group): _FORWARDED_KEYS += BRNSHKR_STYLELINT_CONFIG
+	$(TRACE_PREFIX)$(call _spinner,$(STYLELINT) --config $(STYLELINT_CONFIG) --print-config $(ARGS))
 
 endif # /stylelint
 
@@ -2963,15 +3922,15 @@ endif # /stylelint
 
 ifneq ($(_HAS_TYPESCRIPT),) # typescript
 
-TYPESCRIPT            ?= $(BUN) $(BUN_FLAGS) x tsc#v #~~ command that runs `tsc`
+TYPESCRIPT            ?= $(JS_EXEC) tsc#v #~~ command that runs `tsc`
 TYPESCRIPT_CONFIG     ?= $(APP_DIR)/tsconfig.json#v #~~ path to the `tsc` project
 TYPESCRIPT_FLAGS      ?= --noEmit $(if $(_IS_DEBUG),--extendedDiagnostics)#v #~~ additional flags passed to `tsc`
 TYPESCRIPT_EXTENSIONS ?= $(_TYPESCRIPT_EXTENSIONS)#vv #~~ extensions `tsc` type checks
 
 _TYPESCRIPT_PROJECT := $(APP_DIR)/$(_CONFIG_DIR)/tsconfig.json
 
-_PLAIN_CONFIGS  += $(call _when_tracked,$(_TYPESCRIPT_PROJECT),$(TYPESCRIPT_EXTENSIONS))
-_LINKED_CONFIGS += $(call _when_tracked,$(call _host_path,$(TYPESCRIPT_CONFIG))|$(call _host_path,$(_TYPESCRIPT_PROJECT)),$(TYPESCRIPT_EXTENSIONS))
+_PLAIN_CONFIGS  += $(call _when_in_project,$(_TYPESCRIPT_PROJECT),$(TYPESCRIPT_EXTENSIONS))
+_LINKED_CONFIGS += $(call _when_in_project,$(call _host_path,$(TYPESCRIPT_CONFIG))|$(call _host_path,$(_TYPESCRIPT_PROJECT)),$(TYPESCRIPT_EXTENSIONS))
 
 $(call _target,typescript): #~~ checks the types
 	$(TRACE_PREFIX)$(call _require_file,$(TYPESCRIPT_CONFIG),TYPESCRIPT_CONFIG)
@@ -2983,11 +3942,11 @@ $(call _target,typescript-group): #~~ counts the `tsc` errors by code #v
 
 $(call _target,typescript-list): #~~ lists the files the `tsc` project includes #vv
 	$(TRACE_PREFIX)$(call _require_file,$(TYPESCRIPT_CONFIG),TYPESCRIPT_CONFIG)
-	$(DEBUG_PREFIX)$(TYPESCRIPT) --project $(TYPESCRIPT_CONFIG) --listFilesOnly $(ARGS)
+	$(TRACE_PREFIX)$(call _spinner,$(TYPESCRIPT) --project $(TYPESCRIPT_CONFIG) --listFilesOnly $(ARGS))
 
 $(call _target,typescript-print): #~~ prints the resolved `tsc` project #vv
 	$(TRACE_PREFIX)$(call _require_file,$(TYPESCRIPT_CONFIG),TYPESCRIPT_CONFIG)
-	$(DEBUG_PREFIX)$(TYPESCRIPT) --project $(TYPESCRIPT_CONFIG) --showConfig $(ARGS)
+	$(TRACE_PREFIX)$(call _spinner,$(TYPESCRIPT) --project $(TYPESCRIPT_CONFIG) --showConfig $(ARGS))
 
 endif # /typescript
 
@@ -2995,7 +3954,7 @@ endif # /typescript
 
 ifneq ($(_HAS_VITEST),) # vitest
 
-VITEST            ?= $(BUN) $(BUN_FLAGS) x vitest#v #~~ command that runs `vitest`
+VITEST            ?= $(JS_EXEC) vitest#v #~~ command that runs `vitest`
 unexport VITEST    # NOTICE: Vitest sets this to mark its own runs
 VITEST_CONFIG     ?= $(call _config,$(APP_DIR)/$(_CONFIG_DIR)/vitest.ts $(APP_DIR)/$(_CONFIG_DIR)/vitest.mjs $(APP_DIR)/$(_CONFIG_DIR)/vitest.dist.mjs,js)#v #~~ path to `vitest` config
 VITEST_EXTENSIONS ?= $(_VITEST_EXTENSIONS)#vv #~~ extensions `vitest` runs tests from
@@ -3017,11 +3976,11 @@ VITEST_COVERAGE_FLAGS?= --coverage \
 	--coverage.thresholds.lines=$(VITEST_MIN_COVERAGE_LINES) \
 	--coverage.thresholds.statements=$(VITEST_MIN_COVERAGE_STATEMENTS)#v #~~ additional flags passed when collecting coverage
 
-_LAYERED_CONFIGS += $(if $(wildcard $(CURDIR)/tests),$(call _when_tracked,$(call _layered,$(VITEST_CONFIG),mjs),$(VITEST_EXTENSIONS)))
+_LAYERED_CONFIGS += $(if $(wildcard $(CURDIR)/tests),$(call _when_in_project,$(call _layered,$(VITEST_CONFIG),mjs),$(VITEST_EXTENSIONS)))
 
 $(call _target,vitest): #~~ runs the JavaScript tests
 ifneq ($(_TEST_STAGE_TO_ENTER),) # test stage
-	$(DEBUG_PREFIX)$(call _run_in_stage,$(_TEST_STAGE_TO_ENTER),$(_GOAL))
+	+$(DEBUG_PREFIX)$(call _run_in_stage,$(_TEST_STAGE_TO_ENTER),$(_GOAL))
 else
 	$(TRACE_PREFIX)$(call _require_file,$(VITEST_CONFIG),VITEST_CONFIG)
 	$(TRACE_PREFIX)$(call _spinner,$(VITEST) --config $(VITEST_CONFIG) $(VITEST_FLAGS) $(ARGS))
@@ -3031,7 +3990,7 @@ ifneq ($(_HAS_VITEST_COVERAGE),) # vitest-coverage
 
 $(call _target,vitest-coverage): #~~ runs `vitest` and reports how much of the source it reaches #v
 ifneq ($(_TEST_STAGE_TO_ENTER),) # test stage
-	$(DEBUG_PREFIX)$(call _run_in_stage,$(_TEST_STAGE_TO_ENTER),$(_GOAL))
+	+$(DEBUG_PREFIX)$(call _run_in_stage,$(_TEST_STAGE_TO_ENTER),$(_GOAL))
 else
 	$(TRACE_PREFIX)$(call _require_file,$(VITEST_CONFIG),VITEST_CONFIG)
 	$(TRACE_PREFIX)$(call _spinner,$(VITEST) --config $(VITEST_CONFIG) $(VITEST_FLAGS) $(VITEST_COVERAGE_FLAGS) $(ARGS))
@@ -3041,11 +4000,11 @@ endif # /vitest-coverage
 
 $(call _target,vitest-list): #~~ lists the tests `vitest` collects #vv
 	$(TRACE_PREFIX)$(call _require_file,$(VITEST_CONFIG),VITEST_CONFIG)
-	$(DEBUG_PREFIX)$(VITEST) list --config $(VITEST_CONFIG) $(ARGS)
+	$(TRACE_PREFIX)$(call _spinner,$(VITEST) list --config $(VITEST_CONFIG) $(ARGS))
 
 $(call _target,vitest-update): #~~ runs `vitest` and updates its snapshots #v
 ifneq ($(_TEST_STAGE_TO_ENTER),) # test stage
-	$(DEBUG_PREFIX)$(call _run_in_stage,$(_TEST_STAGE_TO_ENTER),$(_GOAL))
+	+$(DEBUG_PREFIX)$(call _run_in_stage,$(_TEST_STAGE_TO_ENTER),$(_GOAL))
 else
 	$(TRACE_PREFIX)$(call _require_file,$(VITEST_CONFIG),VITEST_CONFIG)
 	$(TRACE_PREFIX)$(call _spinner,$(VITEST) --config $(VITEST_CONFIG) $(VITEST_FLAGS) $(ARGS) --update)
@@ -3128,6 +4087,85 @@ $(call _target,actionlint-list): #~~ lists the workflows `actionlint` reads #vv
 
 endif # /actionlint
 
+#--- shellcheck
+
+SHELLCHECK_CONFIG ?= $(call _config,$(APP_DIR)/$(_CONFIG_DIR)/shellcheckrc $(APP_DIR)/$(_CONFIG_DIR)/shellcheckrc.dist,)#v #~~ path to `shellcheck` config
+_LAYERED_CONFIGS  += $(if $(or $(_SHELLCHECK_FILES),$(_SHELLCHECK_PAGES)),$(call _layered,$(SHELLCHECK_CONFIG),))
+
+ifneq ($(_HAS_SHELLCHECK),) # shellcheck
+
+SHELLCHECK       ?= $(call _run_in_own_service,$(SHELLCHECK_SERVICE)) shellcheck#v #~~ command that runs `shellcheck`
+SHELLCHECK_FILES ?= $(_SHELLCHECK_FILES)#vv #~~ shell scripts `shellcheck` reads
+SHELLCHECK_PAGES ?= $(_SHELLCHECK_PAGES)#vv #~~ pages whose shell code blocks `shellcheck` reads
+SHELLCHECK_FLAGS ?= $(if $(_IS_NO_COLOR),--color=never)#v #~~ additional flags passed to `shellcheck`
+
+_QUOTED_SHELLCHECK_FILES    = $(call _shell_quoted,$(SHELLCHECK_FILES))
+_SHELLCHECK_CACHE_DIR       = $(_CACHE_DIR)/shellcheck.cache
+_SHELLCHECK_COMMAND         = $(SHELLCHECK) --rcfile $(SHELLCHECK_CONFIG) $(SHELLCHECK_FLAGS)
+_SHELLCHECK_ARGUMENTS       = $(if $(call _has_positional_arg,$(_ARGS),$(_SHELLCHECK_VALUE_FLAGS)),$(ARGS),$(ARGS) $(_QUOTED_SHELLCHECK_FILES) $$fences)
+_SHELLCHECK_GROUP_ARGUMENTS = $(if $(call _has_positional_arg,$(ARGS),$(_SHELLCHECK_VALUE_FLAGS)),$(ARGS),$(ARGS) $(_QUOTED_SHELLCHECK_FILES) $$fences)
+
+_SHELLCHECK_VALUE_FLAGS := --color \
+	--enable \
+	--exclude \
+	--format \
+	--include \
+	--rcfile \
+	--severity \
+	--shell \
+	--source-path \
+	--wiki-link-count \
+	-P \
+	-S \
+	-W \
+	-e \
+	-f \
+	-i \
+	-o \
+	-s
+
+_READ_SHELLCHECK_FENCES = newline=$$(printf '\n_') && IFS=$${newline%_} && set -f \
+	&& fences=$(if $(SHELLCHECK_PAGES),$$($(CAT) '$(_SHELLCHECK_CACHE_DIR)/fences'))
+
+_HAS_SHELLCHECK_INPUT = $(if $(or $(SHELLCHECK_FILES),$(ARGS)),1)
+
+_$(_TARGET_PREFIX)shellcheck-fences: export _SHELLCHECK_FENCES_AWK = $(_SHELLCHECK_FENCES_AWK_SOURCE)
+_$(_TARGET_PREFIX)shellcheck-fences:
+	$(TRACE_PREFIX)$(if $(SHELLCHECK_PAGES),$(RM) -rf '$(_SHELLCHECK_CACHE_DIR)' && $(MKDIR) -p '$(_SHELLCHECK_CACHE_DIR)' \
+		&& $(AWK) -v _DIRECTORY='$(_SHELLCHECK_CACHE_DIR)' "$$_SHELLCHECK_FENCES_AWK" $(call _shell_quoted,$(SHELLCHECK_PAGES)) </dev/null \
+		>'$(_SHELLCHECK_CACHE_DIR)/fences',:)
+
+$(foreach GOAL,shellcheck shellcheck-group,$(call _target,$(GOAL))): export _SHELLCHECK_PAGE_PATHS_AWK = $(_SHELLCHECK_PAGE_PATHS_AWK_SOURCE)
+$(call _target,shellcheck): _$(_TARGET_PREFIX)shellcheck-fences #~~ lints the shell scripts and the shell code blocks in pages
+	$(TRACE_PREFIX)$(call _require_file,$(SHELLCHECK_CONFIG),SHELLCHECK_CONFIG)
+	$(TRACE_PREFIX)$(_READ_SHELLCHECK_FENCES) && input='$(_HAS_SHELLCHECK_INPUT)' && if [ -z "$$input$$fences" ]; then \
+		$(call log,No shell script to lint.,$(COLOR_NOTICE)); \
+	else \
+		$(call _spinner,$(call _run_shellcheck,$(_SHELLCHECK_COMMAND) $(_SHELLCHECK_ARGUMENTS)),$(_SHELLCHECK_COMMAND) $(_SHELLCHECK_ARGUMENTS)); \
+	fi
+
+$(call _target,shellcheck-group): _$(_TARGET_PREFIX)shellcheck-fences #~~ counts the `shellcheck` findings by rule #v
+	$(TRACE_PREFIX)$(call _require_file,$(SHELLCHECK_CONFIG),SHELLCHECK_CONFIG)
+	$(TRACE_PREFIX)$(_READ_SHELLCHECK_FENCES) && input='$(_HAS_SHELLCHECK_INPUT)' && if [ -z "$$input$$fences" ]; then \
+		$(call log,No shell script to lint.,$(COLOR_NOTICE)); \
+	else \
+		$(call _group,$(call _run_shellcheck,$(_SHELLCHECK_COMMAND) --format json1 $(_SHELLCHECK_GROUP_ARGUMENTS)),code,message,file,$(_SHELLCHECK_COMMAND) --format json1 $(_SHELLCHECK_GROUP_ARGUMENTS)); \
+	fi
+
+$(call _target,shellcheck-list): _$(_TARGET_PREFIX)shellcheck-fences #~~ lists the shell scripts and code blocks `shellcheck` reads #vv
+	$(TRACE_PREFIX)$(_READ_SHELLCHECK_FENCES) && input='$(if $(SHELLCHECK_FILES),1)' && if [ -z "$$input$$fences" ]; then \
+		$(call log,No shell script to lint.,$(COLOR_NOTICE)); \
+	else \
+		$(if $(SHELLCHECK_FILES),printf '%s\n' $(_QUOTED_SHELLCHECK_FILES);) \
+		for copy_path in $$fences; do \
+			page_path=$${copy_path#'$(_SHELLCHECK_CACHE_DIR)/'}; \
+			copy_name=$${page_path##*/}; \
+			printf '%s:%s\n' "$${page_path%/*}" "$${copy_name%.sh}"; \
+		done; \
+	fi
+
+endif # /shellcheck
+
 #--- semgrep
 
 ifneq ($(_HAS_SEMGREP),) # semgrep
@@ -3136,7 +4174,7 @@ SEMGREP          ?= $(_SEMGREP_RUN) semgrep#v #~~ command that runs `semgrep`
 SEMGREP_CONFIG   ?= $(call _config,$(APP_DIR)/$(_CONFIG_DIR)/semgrep.yaml $(APP_DIR)/$(_CONFIG_DIR)/semgrep.dist.yaml,)#v #~~ path to `semgrep` config
 SEMGREP_RULESETS ?= $(_SEMGREP_RULESETS)#v #~~ registry rulesets, detected unless `x-brnshkr` sets them
 SEMGREP_FLAGS    ?= --error --quiet --metrics off --disable-version-check --no-rewrite-rule-ids $(if $(_IS_NO_COLOR),,--force-color)#v #~~ additional flags passed to `semgrep`
-SEMGREP_CACHE    ?= $(APP_DIR)/$(_CACHE_DIR)/semgrep#vv #~~ path to the `semgrep` ruleset cache
+SEMGREP_CACHE    ?= $(APP_DIR)/$(_CACHE_DIR)/semgrep.cache#vv #~~ path to the `semgrep` ruleset cache
 SEMGREP_MAX_AGE  ?= 7#vv #~~ days a cached ruleset is kept before it is fetched again
 SEMGREP_REGISTRY ?= https://semgrep.dev/c/p#vvv #~~ address `semgrep` fetches its rulesets from
 SEMGREP_PYTHON   ?= $(_SEMGREP_RUN) python3#vvv #~~ command that runs `python3`, merging `semgrep` rulesets
@@ -3183,10 +4221,10 @@ _SEMGREP_DETECTED_RULESETS = default \
 	$(call _when_installed,headless-browser,node_modules/playwright node_modules/playwright-core node_modules/puppeteer) \
 	$(if $(_HADOLINT_FILES),dockerfile) \
 	$(if $(_ACTIONLINT_FILES),github-actions) \
-	$(if $(findstring compose,$(filter %.yaml %.yml,$(_TRACKED_FILES))),docker-compose) \
-	$(if $(filter %Chart.yaml k8s/% kubernetes/% helm/%,$(_TRACKED_FILES)),kubernetes) \
-	$(if $(or $(findstring nginx,$(filter %.conf,$(_TRACKED_FILES))),$(filter nginx/%,$(_TRACKED_FILES))),nginx) \
-	$(if $(filter %.tf,$(_TRACKED_FILES)),terraform) \
+	$(if $(findstring compose,$(filter %.yaml %.yml,$(_PROJECT_FILES))),docker-compose) \
+	$(if $(filter %Chart.yaml k8s/% kubernetes/% helm/%,$(_PROJECT_FILES)),kubernetes) \
+	$(if $(or $(findstring nginx,$(filter %.conf,$(_PROJECT_FILES))),$(filter nginx/%,$(_PROJECT_FILES))),nginx) \
+	$(if $(filter %.tf,$(_PROJECT_FILES)),terraform) \
 	$(if $(_HAS_SEMGREP_RULES),semgrep-rule-lints)
 
 _HAS_SEMGREP_RULES = $(eval _HAS_SEMGREP_RULES := $$(shell $$(AWK) '/^  - id:/ { found = 1; exit } END { exit !found }' \
@@ -3196,7 +4234,10 @@ _SEMGREP_OVERRIDES = $(eval _SEMGREP_OVERRIDES := $$(call _semgrep_overrides,$$(
 _SEMGREP_RULESETS = $(sort $(filter-out $(patsubst -%,%,$(filter -%,$(_SEMGREP_OVERRIDES))), \
 	$(_SEMGREP_DETECTED_RULESETS) $(patsubst +%,%,$(filter +%,$(_SEMGREP_OVERRIDES)))))
 
-_SEMGREP_IGNORES = $(filter =% ~%,$(_SEMGREP_OVERRIDES))
+_SEMGREP_IGNORES = $(filter =% ~%,$(_SEMGREP_OVERRIDES)) $(and \
+	$(_ESLINT_NAME), \
+	$(call _when_installed,=ajinabraham.njsscan.dos.regex_dos.regex_dos,node_modules/eslint-plugin-regexp))
+
 _SEMGREP_CONFIGS = --config $(SEMGREP_CACHE)/rules.json --config $(SEMGREP_CONFIG)
 
 _SEMGREP_VALUE_FLAGS := --config \
@@ -3209,14 +4250,15 @@ _SEMGREP_VALUE_FLAGS := --config \
 	-c \
 	-e
 
+$(call _target,semgrep) $(call _target,semgrep-group) $(call _target,semgrep-validate): export _SEMGREP_RULES_PROGRAM = $(_SEMGREP_RULES_PROGRAM_SOURCE)
 $(call _target,semgrep): #~~ scans the code for known security issues
 	$(TRACE_PREFIX)$(call _require_file,$(SEMGREP_CONFIG),SEMGREP_CONFIG)
-	$(TRACE_PREFIX)$(call _semgrep_rules)
+	$(TRACE_PREFIX)$(call _spinner,$(call _semgrep_rules),$(SEMGREP_PYTHON) -c "$$_SEMGREP_RULES_PROGRAM" '$(SEMGREP_CACHE)/rules.json')
 	$(TRACE_PREFIX)$(call _spinner,$(SEMGREP) scan $(_SEMGREP_CONFIGS) $(SEMGREP_FLAGS) $(ARGS))
 
 $(call _target,semgrep-group): #~~ counts the `semgrep` findings by rule #v
 	$(TRACE_PREFIX)$(call _require_file,$(SEMGREP_CONFIG),SEMGREP_CONFIG)
-	$(TRACE_PREFIX)$(call _semgrep_rules)
+	$(TRACE_PREFIX)$(call _spinner,$(call _semgrep_rules),$(SEMGREP_PYTHON) -c "$$_SEMGREP_RULES_PROGRAM" '$(SEMGREP_CACHE)/rules.json')
 	$(TRACE_PREFIX)$(call _group,$(SEMGREP) scan $(_SEMGREP_CONFIGS) $(SEMGREP_FLAGS) --json $(ARGS),check_id,message,path)
 
 $(call _target,semgrep-list): #~~ lists the rulesets `semgrep` runs #vv
@@ -3224,10 +4266,8 @@ $(call _target,semgrep-list): #~~ lists the rulesets `semgrep` runs #vv
 
 $(call _target,semgrep-validate): #~~ checks that the `semgrep` rules load #vv
 	$(TRACE_PREFIX)$(call _require_file,$(SEMGREP_CONFIG),SEMGREP_CONFIG)
-	$(TRACE_PREFIX)$(call _semgrep_rules)
-	$(DEBUG_PREFIX)$(SEMGREP) scan $(_SEMGREP_CONFIGS) --validate $(SEMGREP_FLAGS) $(ARGS)
-
-$(call _target,semgrep) $(call _target,semgrep-group) $(call _target,semgrep-validate): export _SEMGREP_RULES_PROGRAM = $(_SEMGREP_RULES_PROGRAM_SOURCE)
+	$(TRACE_PREFIX)$(call _spinner,$(call _semgrep_rules),$(SEMGREP_PYTHON) -c "$$_SEMGREP_RULES_PROGRAM" '$(SEMGREP_CACHE)/rules.json')
+	$(TRACE_PREFIX)$(call _spinner,$(SEMGREP) scan $(_SEMGREP_CONFIGS) --validate $(SEMGREP_FLAGS) $(ARGS))
 
 endif # /semgrep
 
@@ -3291,7 +4331,7 @@ $(call _ansi,$2 $3)$1$(_ANSI_RESET)
 endef
 
 #**
-#* Prints a message behind the `<VENDOR>/<PACKAGE>` label.
+#* Prints a message behind the `<VENDOR>/<PACKAGE>` label to stderr.
 #* Anything in backticks renders as inline code, and keeps its backticks where color is off.
 #* The message is a `printf` format, so a value goes in as an argument rather than being pasted in.
 #* A literal comma has to be written as `$(_COMMA)`.
@@ -3308,7 +4348,7 @@ endef
 #*
 define log
 printf '$(call text,[$(_LABEL)],$2) $1\n' $3$(if $(findstring `,$1$3), \
-	| $(call _render_inline_code,print,$(if $(filter no-autolink,$4),,yes)))
+	| $(call _render_inline_code,newline,$(if $(filter no-autolink,$4),,yes))) >&2
 endef
 
 #**
@@ -3368,7 +4408,7 @@ define confirm
 		$(if $(filter yes,$2),true,false); \
 	else \
 		printf '%s $(call text,[$(if $(filter yes,$2),Y/n,y/N)],$(COLOR_NOTICE)) ' '$1' \
-			| $(call _render_inline_code,printf "%s"$(_COMMA) $$0,yes) >&2 \
+			| $(call _render_inline_code,none,yes) >&2 \
 			&& trap 'printf "\n" >&2; trap - $(_SIGNAL_INTERRUPT); kill -$(_SIGNAL_INTERRUPT) $$$$' $(_SIGNAL_INTERRUPT) \
 			&& read -r answer < /dev/tty \
 			&& trap - $(_SIGNAL_INTERRUPT) \
@@ -3407,11 +4447,12 @@ endef
 
 #**
 #* The `-e` flags giving the tools inside the container what the files cannot carry themselves.
+#* Each passes only a name. The editor URL passes the value this machine resolved.
 #*
 #* returns: string
 #*
 define _forwarded_environment
-$(foreach KEY,$(_FORWARDED_KEYS),-e $(KEY)=$(call _quoted,$(call _forwarded_value,$(KEY))) )
+$(foreach KEY,$(_FORWARDED_KEYS),-e $(KEY)$(if $(filter EDITOR_URL,$(KEY)),=$(call _quoted,$(_EDITOR_URL))))$(if $(_FORWARDED_KEYS), )
 endef
 
 #**
@@ -3426,6 +4467,32 @@ define _forwarded_value
 $(if $(filter EDITOR_URL,$1),$(_EDITOR_URL),$($1))
 endef
 
+define _INTERRUPT_SCRIPT_SOURCE
+export BRNSHKR_EXEC_ID=$$$$;
+interrupt() {
+  for container in $$($(DOCKER) ps $(_COMPOSE_CONTAINERS) --format {{.Names}} 2>/dev/null); do
+    $(DOCKER) exec "$$container" sh -c "for environment in /proc/[0-9]*/environ; do
+      if grep -qs BRNSHKR_EXEC_ID=$$BRNSHKR_EXEC_ID \"\$$environment\"; then
+        process=\$${environment#/proc/};
+        kill -INT \"\$${process%/environ}\" 2>/dev/null;
+      fi;
+    done";
+  done;
+};
+trap "interrupt; exit 130" INT TERM HUP;
+$(SHELL) $(_PROJECT_SHELLFLAGS) "$$@";
+status=$$?;
+[ "$$status" -ne 130 ] || { trap - INT TERM HUP; kill -INT 0; };
+exit "$$status"
+endef
+
+_INTERRUPT_SCRIPT = $(subst $(_NEWLINE), ,$(_INTERRUPT_SCRIPT_SOURCE))
+
+ifneq ($(and $(_HAS_CONTAINER),$(filter-out undefined,$(origin .SHELLFLAGS))),)
+_PROJECT_SHELLFLAGS := $(value .SHELLFLAGS)
+.SHELLFLAGS          = -c '$(_INTERRUPT_SCRIPT)' sh
+endif
+
 #**
 #* Enters a Compose service, starting it when it is not running.
 #*
@@ -3438,11 +4505,12 @@ endef
 #*
 define _enter_service
 $(if $(_HAS_CONTAINER) \
-	,$(if $(filter run,$(or $3,$(APP_SERVICE_MODE))) \
-		,$(_COMPOSE) --progress quiet run --rm --no-deps $2, \
-		$(call _start_service,$1)$(_COMPOSE) exec $2 \
-	) $(addprefix -e ,$(_DECLARED_KEYS)) $(_forwarded_environment)$1 \
-)
+	,$(_DOTENV_FALLBACK_WRAPPER)$(strip $(if $(filter run,$(or $3,$(APP_SERVICE_MODE))),,$(call _start_service,$1)) $(if \
+		$(findstring _INTERRUPT_SCRIPT,$(value .SHELLFLAGS)),,$(SHELL) -c "$$_EXEC_SCRIPT" sh '"$$@"' sh) $(if \
+		$(filter run,$(or $3,$(APP_SERVICE_MODE))) \
+		,$(_COMPOSE) --progress quiet run --rm --no-deps, \
+		$(_COMPOSE) exec \
+	) -e BRNSHKR_EXEC_ID $2 $(addprefix -e ,$(_DECLARED_KEYS))) $(_forwarded_environment)$1)
 endef
 
 #**
@@ -3454,7 +4522,7 @@ endef
 #* returns: string
 #*
 define _start_service
-[ -n "$$($(_COMPOSE) ps --status running --quiet $1 2>/dev/null)" ] || $(_COMPOSE) up --detach --wait $1 >/dev/null 2>&1;
+$(SHELL) -c '[ -n "$$($(DOCKER) ps --quiet $(_COMPOSE_CONTAINERS) --filter label=com.docker.compose.service=$1 2>/dev/null)" ] || { [ -z "$${_SPIN_STEP:-}" ] || printf "Starting \140%s\140\n" "$1" >"$$_SPIN_STEP"; containers=$$($(DOCKER) ps --all --quiet $(_COMPOSE_PROJECT_CONTAINERS) --filter label=com.docker.compose.service=$1 2>/dev/null); state=; [ -z "$$containers" ] || ! $(DOCKER) start $$containers >/dev/null 2>&1 || while state=$$($(DOCKER) inspect --format "{{.State.Status}}/{{if .State.Health}}{{.State.Health.Status}}{{end}}" $$containers 2>/dev/null); case "$$state" in *starting*) true;; *) false;; esac; do $(SLEEP) $(_SPINNER_SECONDS) 2>/dev/null || $(SLEEP) 1; done; case "$$state" in ""|*unhealthy*|*exited*|*dead*) $(_COMPOSE) up --detach --wait $1 >&2;; esac; [ -z "$${_SPIN_STEP:-}" ] || : >"$$_SPIN_STEP"; }; exec "$$@"' sh
 endef
 
 #**
@@ -3521,12 +4589,9 @@ endef
 #* returns: string
 #*
 define _has_positional_arg
-$(strip $(shell printf '%s\n' $(call _shell_quoted,$1) | $(AWK) -v _VALUE_FLAGS=' $(strip $2) ' '\
-	{ \
-		if (skip) { skip = 0; next } \
-		if (index(_VALUE_FLAGS, " " $$0 " ") > 0) { skip = 1; next } \
-		if ($$0 != "" && substr($$0, 1, 1) != "-") { print 1; exit } \
-	}'))
+$(eval _IS_OPTION_VALUE_NEXT :=)$(eval _HAS_POSITIONAL_ARG :=)$(strip $(foreach WORD,$1,$(if \
+	$(_IS_OPTION_VALUE_NEXT),$(eval _IS_OPTION_VALUE_NEXT :=),$(if \
+	$(filter $2,$(WORD)),$(eval _IS_OPTION_VALUE_NEXT := 1),$(if $(filter-out -%,$(WORD)),$(eval _HAS_POSITIONAL_ARG := 1)))))$(_HAS_POSITIONAL_ARG))
 endef
 
 #**
@@ -3566,10 +4631,10 @@ define _append_stack_entries
 template_name="$${template_path##*/}"; \
 for shipped_part in "$$template_path" $(foreach SUFFIX,$(_STACK_SUFFIXES),"$(if $(filter js,$(SUFFIX)),$(_JS_CONFIG_DIR),$(_PHP_CONFIG_DIR))/$${template_name%.dist.*}.$(SUFFIX).dist.$${template_name##*.}"); do \
 	[ -r "$$shipped_part" ] || continue; \
-	[ ! -s "$$body_path" ] || printf '\n' >> "$$body_path"; \
+	[ ! -s "$$body_path" ] || printf '\n' >>"$$body_path"; \
 	$(AWK) -v outer_line_count=$1 '{ part_lines[NR] = $$0 } \
 		END { for (line_index = outer_line_count + 1; line_index <= NR - outer_line_count; line_index += 1) print part_lines[line_index] }' \
-		"$$shipped_part" >> "$$body_path"; \
+		"$$shipped_part" >>"$$body_path"; \
 done
 endef
 
@@ -3613,7 +4678,7 @@ endef
 #*
 define _write_for_layout
 $(AWK) -v project_path='$(CURDIR)' -v config_path=$2 -v cache_directory='$(_CACHE_DIR)' \
-	-v vendor_directory='$(_COMPOSER_VENDOR_DIR)' "$$_LAYOUT_AWK" $1 > $2
+	-v vendor_directory='$(_COMPOSER_VENDOR_DIR)' "$$_LAYOUT_AWK" $1 >$2
 endef
 
 #**
@@ -3627,7 +4692,7 @@ endef
 define _refuse_links
 for checked_path in $1; do \
 	[ ! -L "$$checked_path" ] || { \
-		$(call log,`%s` is a symbolic link$(_COMMA) which `configs` does not follow.,$(COLOR_ERROR),"./$${checked_path#$(CURDIR)/}") >&2; \
+		$(call log,`%s` is a symbolic link. `configs` does not follow it.,$(COLOR_ERROR),"./$${checked_path#$(CURDIR)/}"); \
 		exit $(BRNSHKR_CONFIG_ERROR_CODE); \
 	}; \
 done
@@ -3642,49 +4707,77 @@ define _write_managed_config
 case "$$config_path" in */Makefile) $(AWK) '/^###> brnshkr\/config ###$$/ { is_marked = 1 } END { exit !is_marked }' "$$config_path" 2>/dev/null || continue;; esac; \
 [ -z "$$template_path" ] || [ -r "$$template_path" ] || continue; \
 $(call _refuse_links,"$$config_path" "$${config_path%/*}" "$$template_path"); \
-: > "$$body_path"; \
-block_anchor=; block_indent=; comment_prefix=; deduplication_mode=lines; is_whole_file=; written_verb=Updated; \
+: >"$$body_path"; \
+block_anchor=; block_indent=; comment_prefix=; comment_suffix=; deduplication_mode=lines; is_whole_file=; written_verb=Updated; \
 [ -f "$$config_path" ] || written_verb=Created; \
 case "$$config_path" in */*) $(MKDIR) -p "$${config_path%/*}";; esac; \
 case "$$config_path" in \
-	*/.gitignore) printf '%s\n' $(call _shell_quoted,$(_GITIGNORED_PATHS)) > "$$body_path";; \
-	*/.gitattributes) $(CAT) "$$template_path" > "$$body_path" $(if $(wildcard $(CURDIR)/composer.json),&& { \
+	*/.gitignore) printf '%s\n' $(call _shell_quoted,$(_GITIGNORED_PATHS)) >"$$body_path";; \
+	*/.gitattributes) $(CAT) "$$template_path" >"$$body_path" $(if $(wildcard $(CURDIR)/composer.json),&& { \
 		printf '\n'; $(PHP) -r "$$_GITATTRIBUTES_PROGRAM" '$(APP_DIR)/composer.json' '$(strip $(ARCHIVE_EXTRA_PATHS))'; \
-	} >> "$$body_path") || exit $(BRNSHKR_CONFIG_ERROR_CODE);; \
-	*/.editorconfig|*/bunfig.toml) $(CAT) "$$template_path" > "$$body_path"; deduplication_mode=sections;; \
+	} >>"$$body_path") || exit $(BRNSHKR_CONFIG_ERROR_CODE);; \
+	*/.editorconfig) $(CAT) "$$template_path" >"$$body_path" $(if $(_CADDYFILES),&& printf '%s\n' '' '[{Caddyfile$(_COMMA)*.caddyfile}]' 'indent_style = tab' >>"$$body_path"); deduplication_mode=sections;; \
+	*/bunfig.toml) $(AWK) -v minimum_release_age='$(MINIMUM_RELEASE_AGE)' \
+		'/^minimumReleaseAge = / { if (minimum_release_age == "") next; $$0 = "minimumReleaseAge = " minimum_release_age } { print }' \
+		"$$template_path" >"$$body_path"; deduplication_mode=sections;; \
+	*/composer.json) $(PHP) -r "$$_RELEASE_AGE_PROGRAM" '$(APP_DIR)/composer.json' '$(MINIMUM_RELEASE_AGE)' \
+		>"$$body_path" || exit $(BRNSHKR_CONFIG_ERROR_CODE); \
+		template_path="$$body_path"; is_whole_file=1;; \
+	*/AGENTS.md) printf '%s\n' $(_AGENT_IMPORTS) >"$$body_path"; comment_prefix='<!-- '; comment_suffix=' -->';; \
+	*/CLAUDE.md) own_lines="$$([ ! -f "$$config_path" ] || $(AWK) '/<!-- BEGIN AI_MATE_AGENTS_IMPORT -->/,/<!-- END AI_MATE_AGENTS_IMPORT -->/ { next } !/^(# CLAUDE\.md|This file provides guidance to Claude Code .*|@AGENTS\.md)?$$/' "$$config_path")"; [ -z "$$own_lines" ] || continue; \
+		printf '%s\n' $(if $(_HAS_MATE),'<!-- BEGIN AI_MATE_AGENTS_IMPORT -->' '@AGENTS.md' '<!-- END AI_MATE_AGENTS_IMPORT -->','@AGENTS.md') >"$$body_path"; \
+		template_path="$$body_path"; is_whole_file=1;; \
+	*/claude/settings.json) local_settings_path="$${config_path%/*}/settings.local.json"; \
+		[ -f "$$local_settings_path" ] || { \
+			printf '%s\n' '{}' >"$$local_settings_path" || exit $(BRNSHKR_CONFIG_ERROR_CODE); \
+			$(call log,Created `%s`.,$(COLOR_SUCCESS),"./$${local_settings_path#$(CURDIR)/}"); \
+		}; \
+		stripped_settings="$$([ ! -f "$$config_path" ] || $(TR) -d '{}[:space:]' <"$$config_path")"; \
+		{ [ -n "$$stripped_settings" ] && $(CAT) "$$config_path" || printf '%s\n' '{' '}'; } \
+			| $(AWK) -v defined_targets=' $(_ALL_TARGETS) ' "$$_PERMISSIONS_AWK" "$$template_path" - >"$$body_path" || exit $(BRNSHKR_CONFIG_ERROR_CODE); \
+		template_path="$$body_path"; is_whole_file=1;; \
 	*/settings.json) $(call _append_stack_entries,1); \
-		$(if $(filter-out .cache,$(_CACHE_DIR))$(filter-out vendor,$(_COMPOSER_VENDOR_DIR)),$(AWK) -v cache_directory='$(_CACHE_DIR)' -v vendor_directory='$(_COMPOSER_VENDOR_DIR)' 'index($$0, "\"**/.cache/**\"") { sub(/\.cache/, cache_directory) } index($$0, "\"**/vendor/**\"") { sub(/vendor/, vendor_directory) } { print }' "$$body_path" > "$$body_path.renamed" && $(MV) "$$body_path.renamed" "$$body_path" || exit $(BRNSHKR_CONFIG_ERROR_CODE);) \
-		$(if $(strip $(_EDITOR_BINARY_SETTINGS)),printf '%s\n' '' '  // Binaries' $(_EDITOR_BINARY_SETTINGS) >> "$$body_path";) \
-		$(if $(strip $(_EDITOR_CONFIG_SETTINGS)),printf '%s\n' '' '  // Configs' $(_EDITOR_CONFIG_SETTINGS) >> "$$body_path";) \
+		$(if $(filter-out .cache,$(_CACHE_DIR))$(filter-out vendor,$(_COMPOSER_VENDOR_DIR)),$(AWK) -v cache_directory='$(_CACHE_DIR)' -v vendor_directory='$(_COMPOSER_VENDOR_DIR)' 'index($$0, "\"**/.cache/**\"") { sub(/\.cache/, cache_directory) } index($$0, "\"**/vendor/**\"") { sub(/vendor/, vendor_directory) } { print }' "$$body_path" >"$$body_path.renamed" && $(MV) "$$body_path.renamed" "$$body_path" || exit $(BRNSHKR_CONFIG_ERROR_CODE);) \
+		$(if $(strip $(_EDITOR_BINARY_SETTINGS)),printf '%s\n' '' '  // Binaries' $(_EDITOR_BINARY_SETTINGS) >>"$$body_path";) \
+		$(if $(strip $(_EDITOR_CONFIG_SETTINGS)),printf '%s\n' '' '  // Configs' $(_EDITOR_CONFIG_SETTINGS) >>"$$body_path";) \
 		block_anchor='^[{]'; block_indent='  '; comment_prefix='// '; deduplication_mode=keys; \
-		[ -f "$$config_path" ] && [ -n "$$($(TR) -d '{}[:space:]' < "$$config_path")" ] || printf '%s\n' '{' '}' > "$$config_path";; \
+		[ -f "$$config_path" ] && [ -n "$$($(TR) -d '{}[:space:]' <"$$config_path")" ] || printf '%s\n' '{' '}' >"$$config_path";; \
 	*/extensions.json) $(call _append_stack_entries,2); \
-		$(if $(strip $(_EDITOR_EXTENSIONS)),printf '%s\n' '' '    // Frameworks' $(_EDITOR_EXTENSIONS) >> "$$body_path";) \
+		$(if $(strip $(_EDITOR_EXTENSIONS)),printf '%s\n' '' '    // Frameworks' $(_EDITOR_EXTENSIONS) >>"$$body_path";) \
 		block_anchor='"recommendations"'; block_indent='    '; comment_prefix='// '; \
-		[ -f "$$config_path" ] && [ -n "$$($(TR) -d '{}[:space:]' < "$$config_path")" ] || printf '%s\n' '{' '  "recommendations": [' '  ]' '}' > "$$config_path";; \
+		[ -f "$$config_path" ] && [ -n "$$($(TR) -d '{}[:space:]' <"$$config_path")" ] || printf '%s\n' '{' '  "recommendations": [' '  ]' '}' >"$$config_path";; \
+	*/launch.json) $(call _append_stack_entries,2); \
+		block_anchor='"configurations"'; block_indent='    '; comment_prefix='// '; deduplication_mode=; \
+		[ -f "$$config_path" ] && [ -n "$$($(TR) -d '{}[:space:]' <"$$config_path")" ] \
+			|| printf '%s\n' '{' '  "version": "0.2.0",' '  "configurations": [' '  ]' '}' >"$$config_path";; \
 	*/Makefile) $(AWK) '/^###< brnshkr\/config ###$$/ { is_inside = 0; print } is_inside { print } /^###> brnshkr\/config ###$$/ { is_inside = 1 }' \
-		"$$template_path" > "$$body_path"; deduplication_mode=;; \
+		"$$template_path" >"$$body_path"; deduplication_mode=;; \
 	*) is_whole_file=1;; \
 esac; \
 if [ -n "$$is_whole_file" ]; then \
 	$(CMP) -s "$$template_path" "$$config_path" 2>/dev/null || { \
 		$(CP) "$$template_path" "$$config_path" || exit $(BRNSHKR_CONFIG_ERROR_CODE); \
 		$(call log,%s `%s`.,$(COLOR_SUCCESS),"$$written_verb" "./$${config_path#$(CURDIR)/}"); \
+		case "$$config_path" in */composer.json) [ ! -f '$(CURDIR)/composer.lock' ] || { \
+			$(COMPOSER) update --lock --no-install --no-scripts --no-plugins --no-interaction --quiet \
+				|| exit $(BRNSHKR_CONFIG_ERROR_CODE); \
+			$(call log,Updated `%s`.,$(COLOR_SUCCESS),'./composer.lock'); \
+		};; esac; \
 	}; \
 else \
-	[ -f "$$config_path" ] || : > "$$config_path"; \
-	updated_contents="$$(_MANAGED_BLOCK_OPEN="$${comment_prefix}###> brnshkr/config ###" \
-		_MANAGED_BLOCK_CLOSE="$${comment_prefix}###< brnshkr/config ###" \
+	[ -f "$$config_path" ] || : >"$$config_path"; \
+	updated_contents="$$(_MANAGED_BLOCK_OPEN="$${comment_prefix}###> brnshkr/config ###$${comment_suffix}" \
+		_MANAGED_BLOCK_CLOSE="$${comment_prefix}###< brnshkr/config ###$${comment_suffix}" \
 		_MANAGED_BLOCK_ANCHOR="$$block_anchor" \
 		_MANAGED_BLOCK_INDENT="$$block_indent" \
 		_MANAGED_BLOCK_DEDUPLICATION="$$deduplication_mode" \
 		_MANAGED_BLOCK_BODY="$$body_path" \
 		$(AWK) "$$_MANAGED_BLOCK_AWK" "$$config_path")" || { \
-		$(call log,`%s` has unpaired or extra markers$(_COMMA) or no place for the block.,$(COLOR_ERROR),"./$${config_path#$(CURDIR)/}") >&2; \
+		$(call log,`%s` has unpaired or extra markers$(_COMMA) or no place for the block.,$(COLOR_ERROR),"./$${config_path#$(CURDIR)/}"); \
 		exit $(BRNSHKR_CONFIG_ERROR_CODE); \
 	}; \
 	[ "$$updated_contents" = "$$($(CAT) "$$config_path")" ] || { \
-		printf '%s\n' "$$updated_contents" > "$$config_path" || exit $(BRNSHKR_CONFIG_ERROR_CODE); \
+		printf '%s\n' "$$updated_contents" >"$$config_path" || exit $(BRNSHKR_CONFIG_ERROR_CODE); \
 		$(call log,%s `%s`.,$(COLOR_SUCCESS),"$$written_verb" "./$${config_path#$(CURDIR)/}"); \
 	}; \
 fi
@@ -3711,7 +4804,7 @@ endef
 #* returns: string
 #*
 define _tracked
-$(if $(findstring .dist.,$1),$1,$(basename $1).dist$(suffix $1))
+$(if $(or $(findstring .dist.,$1),$(filter %.dist,$1)),$1,$(basename $1).dist$(suffix $1))
 endef
 
 #**
@@ -3726,7 +4819,7 @@ endef
 #* returns: string
 #*
 define _layered
-$(if $(filter %.$2 %.dist.$2,$1),$(subst .dist.,.,$1))
+$(if $2,$(if $(filter %.$2 %.dist.$2,$1),$(subst .dist.,.,$1)),$(patsubst %.dist,%,$1))
 endef
 
 #**
@@ -3808,7 +4901,7 @@ endef
 #* returns: list<string>
 #*
 define _shipped_names
-$(foreach NAME,$(notdir $1),$(if $(findstring .dist.,$(NAME)),$(NAME)))
+$(foreach NAME,$(notdir $1),$(if $(or $(findstring .dist.,$(NAME)),$(filter %.dist,$(NAME))),$(NAME)))
 endef
 
 #**
@@ -3923,7 +5016,7 @@ endef
 #*
 define _require_known_value
 $(if $(_UNKNOWN_VALUES),{ \
-	$(call log,No $1 named `%s`.,$(COLOR_ERROR),$(call _quoted,$(_MISTYPED_VALUE))); \
+	$(call log,Unknown $1 `%s`.,$(COLOR_ERROR),$(call _quoted,$(_MISTYPED_VALUE))); \
 	$(if $(_SUGGESTED_VALUES),$(if $(word 2,$(_SUGGESTED_VALUES)), \
 		$(call log,Did you mean %s?,$(COLOR_NOTICE),$(call _quoted,$(call _join_as_quoted_list,$(_SUGGESTED_VALUES),disjunction))), \
 		$(call log,Did you mean `%s`?,$(COLOR_NOTICE),$(call _quoted,$(_SUGGESTED_VALUES)))), \
@@ -3947,7 +5040,7 @@ $(MKDIR) -p "$$hooks_directory"; \
 for hook_pair in $(GIT_HOOKS); do \
 	hook="$${hook_pair%%=*}"; \
 	$(if $(filter yes,$1),,[ ! -f "$$hooks_directory/$$hook" ] || continue;) \
-	printf '#!/bin/sh\nexec %s %s\n' '$(MAKE)' "$${hook_pair#*=}" > "$$hooks_directory/$$hook"; \
+	printf '#!/bin/sh\nexec %s %s\n' '$(MAKE)' "$${hook_pair#*=}" >"$$hooks_directory/$$hook"; \
 	$(CHMOD) +x "$$hooks_directory/$$hook"; \
 	$(call log,Installed `%s`.,$(COLOR_SUCCESS),"$$hook"); \
 done
@@ -3965,8 +5058,8 @@ endef
 define _require_file
 test -r '$(call _host_path,$1)' || { \
 	$(if $(filter command% environment%,$(origin $2)) \
-		,$(call log,`%s`$(_COMMA) which `%s` names$(_COMMA) is missing.,$(COLOR_ERROR),'$(call _named_path,$1)' '$2'), \
-		$(call log,`%s` is missing$(_COMMA) set `%s` or create it.,$(COLOR_ERROR),'$(call _named_path,$1)' '$2') \
+		,$(call log,`%s` from `%s` is missing.,$(COLOR_ERROR),'$(call _named_path,$1)' '$2'), \
+		$(call log,`%s` is missing. Set `%s` or create it.,$(COLOR_ERROR),'$(call _named_path,$1)' '$2') \
 	) >&2; \
 	exit $(BRNSHKR_CONFIG_ERROR_CODE); \
 }
@@ -3983,7 +5076,7 @@ endef
 #*
 define _require_file_argument
 $(if $(call _has_positional_arg,$(_ARGS),$2),:,{ \
-	$(call log,`%s` needs a file$(_COMMA) pass one as an argument.,$(COLOR_ERROR),'$1') >&2; \
+	$(call log,`%s` needs a file. Pass one as an argument.,$(COLOR_ERROR),'$1'); \
 	exit $(BRNSHKR_CONFIG_ERROR_CODE); \
 })
 endef
@@ -4008,28 +5101,33 @@ _SPINNER_SIGNALS     := $(_SIGNAL_INTERRUPT) $(_SIGNAL_TERMINATE) $(_SIGNAL_HANG
 #*
 define __spinner
 while kill -0 $$$$ 2>/dev/null; do for frame in '|' '/' '-' '\'; do \
-	printf '\r$1$(call text,%s Running…,$(COLOR_DESCRIPTION))' "$$frame"; \
 	$(SLEEP) $(_SPINNER_SECONDS) 2>/dev/null || $(SLEEP) 1; \
+	step=; [ -z "$${_SPIN_STEP:-}" ] || read -r step 2>/dev/null <"$$_SPIN_STEP" || :; \
+	printf '\r$(_ANSI_CLEAR_LINE)$1$(call text,%s %s…,$(COLOR_DESCRIPTION))' "$$frame" "$${step:-Running}"; \
 done; done & spinner_pid=$$!
 endef
 
 #**
 #* Runs a tool and prints its findings grouped by identifier, failing only when it reported nothing.
 #* The file key names each finding's file, `@` the object key its messages sit under.
+#* Under `DEBUG` it prints the shown command in place of the one that runs.
 #*
 #* parameters:
 #*   command: string
 #*   identifier: string
 #*   message?: string
 #*   file_key?: string
+#*   shown_command?: string = command
 #*
 #* returns: void
 #*
 define _group
-$(call _echo_command,$1)label=$(if $(_HAS_GROUP_LABEL),$$($(call log,$(ANNOUNCEMENT),$(COLOR_NOTICE),$(call _quoted,$@)))); \
+$(call _echo_command,$(or $5,$1))label=$(if $(_HAS_GROUP_LABEL),$$($(call log,$(ANNOUNCEMENT),$(COLOR_NOTICE),$(call _quoted,$@)) 2>&1)); \
 has_spinner=; $(if $(or $(_IS_GROUP_PARALLEL),$(_IS_NO_COLOR)),,[ -t 1 ] && has_spinner=1;) \
 $(if $(_IS_GROUP_PARALLEL),,[ -z "$$label" ] || printf '%s\n' "$$label"; \
 	[ -z "$$has_spinner" ] || { \
+		_SPIN_STEP="$$($(MKTEMP))" || _SPIN_STEP=; \
+		export _SPIN_STEP; \
 		printf '$(_ANSI_HIDE_CURSOR)'; \
 		trap 'kill $$spinner_pid 2>/dev/null; $(_CLEAR_SPINNER); exit $(_INTERRUPT_EXIT_CODE)' $(_SPINNER_SIGNALS); \
 		$(call __spinner,$(if $(_HAS_GROUP_LABEL),  )); \
@@ -4037,7 +5135,7 @@ $(if $(_IS_GROUP_PARALLEL),,[ -z "$$label" ] || printf '%s\n' "$$label"; \
 output=$$($1 2>&1); status=$$?; \
 report=$$(printf '%s\n' "$$output" \
 	| _EDITOR_URL_TEMPLATE='$(_EDITOR_URL_TEMPLATE)' _CURDIR='$(CURDIR)' _APP_DIR='$(APP_DIR)' _SERVICE_DIRECTORY='$(_SERVICE_DIRECTORY)' $(AWK) \
-		-v _INDENT='$(if $(_HAS_GROUP_LABEL),$(INDENT),0)' -v _IDENTIFIER='$2' -v _MESSAGE='$3' -v _FILE_KEY='$4' \
+		-v _INDENT='$(if $(_HAS_GROUP_LABEL),$(INDENT),0)' -v _IDENTIFIER='$2' -v _MESSAGE='$3' -v _FILE_KEY='$4' -v _FORMAT='$(_GROUP_FORMAT)' \
 		-v _VERBOSITY='$(or $(V),0)' -v _IS_NO_COLOR='$(_IS_NO_COLOR)' -v _STATUS="$$status" \
 		-v _COLUMNS="$${COLUMNS:-$$( ($(TPUT) cols || $(STTY) size) 2>/dev/null </dev/tty)}" "$$_GROUP_AWK"); code=$$?; \
 $(if $(_IS_GROUP_PARALLEL),[ -z "$$report" ] || printf '%s\n' $${label:+"$$label"} "$$report";, \
@@ -4045,6 +5143,7 @@ $(if $(_IS_GROUP_PARALLEL),[ -z "$$report" ] || printf '%s\n' $${label:+"$$label
 		kill $$spinner_pid 2>/dev/null; \
 		wait $$spinner_pid 2>/dev/null; \
 		$(_CLEAR_SPINNER); \
+		[ -z "$$_SPIN_STEP" ] || $(RM) -f "$$_SPIN_STEP"; \
 	}; \
 	[ -z "$$report" ] || printf '%s\n' "$$report";) \
 exit $$code
@@ -4052,14 +5151,16 @@ endef
 
 #**
 #* Runs a tool behind a spinner, which clears as soon as the tool prints anything.
+#* Under `DEBUG` it prints the shown command in place of the one that runs.
 #*
 #* parameters:
 #*   command: string
+#*   shown_command?: string = command
 #*
 #* returns: void
 #*
 define _spinner
-$(call _echo_command,$1)spin_command() { $1; }; \
+$(call _echo_command,$(or $2,$1))spin_command() { $1; }; \
 has_spinner=; $(if $(or $(_IS_PARALLEL),$(_IS_NO_COLOR)),,[ -t 1 ] \
 	&& [ -n '$(SCRIPT)' ] \
 	&& command -v $(SCRIPT) >/dev/null 2>&1 \
@@ -4068,8 +5169,9 @@ if [ -z "$$has_spinner" ]; then \
 	spin_command; \
 else \
 	_SPIN_STATUS="$$($(MKTEMP))" || exit $(BRNSHKR_CONFIG_ERROR_CODE); \
-	export _SPIN_STATUS; \
-	script_command='trap "printf $(_INTERRUPT_EXIT_CODE) > \"$$_SPIN_STATUS\"; exit $(_INTERRUPT_EXIT_CODE)" $(_SIGNAL_INTERRUPT); ($(subst $(_QUOTE),$(_QUOTE)\$(_QUOTE)$(_QUOTE),$1)); printf "%s" $$? > "$$_SPIN_STATUS"'; \
+	_SPIN_STEP="$$_SPIN_STATUS.step"; \
+	export _SPIN_STATUS _SPIN_STEP; \
+	script_command='trap "printf $(_INTERRUPT_EXIT_CODE) >\"$$_SPIN_STATUS\"; exit $(_INTERRUPT_EXIT_CODE)" $(_SIGNAL_INTERRUPT); ($(subst $(_QUOTE),$(_QUOTE)\$(_QUOTE)$(_QUOTE),$1)); printf "%s" $$? >"$$_SPIN_STATUS"'; \
 	if $(SCRIPT) --version >/dev/null 2>&1; then \
 		set -- -qfc "$$script_command" /dev/null; \
 	else \
@@ -4087,8 +5189,9 @@ else \
 		$(CAT); \
 	}; \
 	code=$$($(CAT) "$$_SPIN_STATUS"); \
-	$(RM) -f "$$_SPIN_STATUS"; \
+	$(RM) -f "$$_SPIN_STATUS" "$$_SPIN_STEP"; \
 	[ -n "$$code" ] || { spin_command; exit $$?; }; \
+	[ "$$code" -ne $(_INTERRUPT_EXIT_CODE) ] || { trap - $(_SPINNER_SIGNALS); kill -$(_SIGNAL_INTERRUPT) 0; }; \
 	exit $$code; \
 fi
 endef
@@ -4103,9 +5206,27 @@ endef
 #* returns: void
 #*
 define _in_scratch_directory
-$(MKDIR) -p '$(CURDIR)/$(_CACHE_DIR)' && scratch_directory="$$($(MKTEMP) -d '$(CURDIR)/$(_CACHE_DIR)/scratch.XXXXXX')" || exit $(BRNSHKR_CONFIG_ERROR_CODE); \
-app_scratch_directory='$(APP_DIR)/$(_CACHE_DIR)/'"$${scratch_directory##*/}"; \
+$(MKDIR) -p '$(CURDIR)/$(_BRNSHKR_CACHE_DIR)' && scratch_directory="$$($(MKTEMP) -d '$(CURDIR)/$(_BRNSHKR_CACHE_DIR)/scratch.XXXXXX')" || exit $(BRNSHKR_CONFIG_ERROR_CODE); \
+app_scratch_directory='$(APP_DIR)/$(_BRNSHKR_CACHE_DIR)/'"$${scratch_directory##*/}"; \
 { $1; }; status=$$?; $(RM) -rf "$$scratch_directory"; exit $$status
+endef
+
+#**
+#* Runs a command with `VERSION` stamped into a versionless `package.json`.
+#*
+#* parameters:
+#*   command: string
+#*
+#* returns: void
+#*
+define _with_package_version
+if [ "$$($(BUN) pm pkg get version)" != '{}' ]; then $1; else \
+	package_backup="$$($(MKTEMP))" || exit $(BRNSHKR_CONFIG_ERROR_CODE); \
+	$(CP) package.json "$$package_backup" || exit $(BRNSHKR_CONFIG_ERROR_CODE); \
+	trap '$(CP) "$$package_backup" package.json; $(RM) -f "$$package_backup"' EXIT; \
+	trap 'exit $(_INTERRUPT_EXIT_CODE)' $(_SIGNAL_INTERRUPT); \
+	$(BUN) pm pkg set version='$(VERSION)' && $1; \
+fi
 endef
 
 #**
@@ -4118,6 +5239,21 @@ endef
 #*
 define _capture
 $(call _echo_command,$1)output=$$($1) || { printf '%s\n' "$$output" >&2; exit $(BRNSHKR_CONFIG_ERROR_CODE); }; printf '%s\n' "$$output"
+endef
+
+#**
+#* Runs a `shellcheck` command and names each code block by its page in what it prints.
+#* It reads `$$fences` in its own shell and keeps both the terminal's colors and the exit status of `shellcheck`.
+#*
+#* parameters:
+#*   command: string
+#*
+#* returns: void
+#*
+define _run_shellcheck
+$(_READ_SHELLCHECK_FENCES); shellcheck_color=; $(if $(or $(_IS_NO_COLOR),$(findstring --color,$1)),,[ ! -t 1 ] || shellcheck_color=--color=always;) \
+shellcheck_output=$$($1 $$shellcheck_color 2>&1); shellcheck_status=$$?; \
+printf '%s' "$$shellcheck_output" | $(AWK) -v _DIRECTORY='$(_SHELLCHECK_CACHE_DIR)/' -v _STATUS="$$shellcheck_status" "$$_SHELLCHECK_PAGE_PATHS_AWK"
 endef
 
 #**
@@ -4134,7 +5270,7 @@ endef
 define _require_coverage
 $(TRACE_PREFIX)$(call _require_file,$1,$4)
 $(TRACE_PREFIX)$(AWK) -v _METRIC='$2' -v _MINIMUM='$3' '$$0 ~ _METRIC && !found { if (match($$0, /[0-9]+(\.[0-9]+)?%/)) { reached_percentage = substr($$0, RSTART, RLENGTH - 1) + 0; found = 1 } } END { exit reached_percentage < _MINIMUM + 0 }' '$1' || { \
-	$(call log,`%s` coverage is below `%s%%`.,$(COLOR_ERROR),'$2' '$3') >&2; \
+	$(call log,`%s` coverage is below `%s%%`.,$(COLOR_ERROR),'$2' '$3'); \
 	exit $(BRNSHKR_CONFIG_ERROR_CODE); \
 }
 endef
@@ -4164,51 +5300,11 @@ $(if $(and $(_IS_DEBUG),$(if $(_IS_TRACE),,1)),printf '%s\n' '$(subst $(_QUOTE),
 endef
 
 #**
-#* A list of words, each quoted so the shell reads it as one argument.
-#*
-#* parameters:
-#*   words: list<string>
-#*
-#* returns: list<string>
-#*
-define _shell_quoted
-$(foreach WORD,$1,'$(call _unmasked,$(subst $(_QUOTE),$(_QUOTE)\$(_QUOTE)$(_QUOTE),$(WORD)))')
-endef
-
-#**
-#* A tracked file name with the space and newline that make cannot hold in a list put back.
-#*
-#* parameters:
-#*   name: string
-#*
-#* returns: string
-#*
-define _unmasked
-$(subst $(_MASKED_SPACE),$(_SPACE),$(subst $(_MASKED_NEWLINE),$(_NEWLINE),$1))
-endef
-
-#**
-#* Joins a list the way `Str::joinAsQuotedList()` and its JavaScript twin do, so the three read alike.
-#*
-#* parameters:
-#*   items: list<string>
-#*   type?: OneOf<conjunction | disjunction> = conjunction
-#*
-#* returns: string
-#*
-define _join_as_quoted_list
-$(if $(word 2,$1),$(subst $(_SPACE),$(_COMMA)$(_SPACE),$(foreach \
-	ITEM,$(filter-out $(lastword $1),$1),`$(ITEM)`)) $(if \
-	$(filter disjunction,$2),or,and) `$(lastword $1)`,$(if \
-	$1,`$1`))
-endef
-
-#**
-#* Renders every backticked span of a line as inline code, ending with the given awk action.
+#* Renders every backticked span of a line as inline code, ending the line with a newline or nothing.
 #* A span links to the target or the path it names only where the caller asks for it.
 #*
 #* parameters:
-#*   action: string
+#*   ending: OneOf<newline | none>
 #*   autolink?: OneOf<yes | no> = no
 #*
 #* returns: void
@@ -4221,70 +5317,84 @@ $(AWK) -v _OPEN='$(if $(_IS_NO_COLOR),`,$(call _ansi,$(COLOR_HIGHLIGHT)))' \
 	-v _APP_DIR='$(APP_DIR)' \
 	-v _PREFIX='$(_TARGET_PREFIX)' \
 	-v _STAGES=' $(DOTENV_STAGES) ' \
-	-v _TARGETS=' $(if $(filter yes,$2),$(_TARGET_LINKS)) ' ' \
-	function render_url(url, path, line,    placeholder_position) { \
-		if (index(url, "{cwd}") && substr(path, 1, 1) == "/") { gsub(/\{cwd\}/, "", url); path = substr(path, 2) } \
-		else gsub(/\{cwd\}/, _CWD, url); \
-		placeholder_position = index(url, "{file}"); \
-		url = substr(url, 1, placeholder_position - 1) path substr(url, placeholder_position + 6); \
-		placeholder_position = index(url, "{line}"); \
-		if (placeholder_position) url = substr(url, 1, placeholder_position - 1) line substr(url, placeholder_position + 6); \
-		return url \
-	} \
-	function get_target_definition(name,    key, position, definition, dash) { \
-		key = name; \
-		position = index(_TARGETS, " " key "="); \
-		if (!position && _PREFIX != "" && index(key, _PREFIX) == 1) { \
-			key = substr(key, length(_PREFIX) + 1); \
-			position = index(_TARGETS, " " key "=") \
-		} \
-		dash = index(key, "-"); \
-		if (!position && dash > 1 && index(_STAGES, " " substr(key, 1, dash - 1) " ")) { \
-			key = substr(key, dash + 1); \
-			position = index(_TARGETS, " " key "=") \
-		} \
-		if (!position) return ""; \
-		definition = substr(_TARGETS, position + length(key) + 2); \
-		return substr(definition, 1, index(definition, " ") - 1) \
-	} \
-	function quote_for_shell(text,    quoted_text, position) { \
-		quoted_text = ""; \
-		while ((position = index(text, "\047"))) { quoted_text = quoted_text substr(text, 1, position - 1) "\047\\\047\047"; text = substr(text, position + 1) } \
-		return "\047" quoted_text text "\047" \
-	} \
-	function render_hyperlink(path,    line, absolute_path, definition) { \
-		if (_URL == "") return ""; \
-		definition = get_target_definition(path); \
-		if (definition != "") path = definition; \
-		else if (path !~ /[\/.]/ || path ~ /[[:space:]]/) return ""; \
-		line = 1; \
-		if (match(path, /:[0-9]+$$/)) { \
-			line = substr(path, RSTART + 1); \
-			path = substr(path, 1, RSTART - 1) \
-		} \
-		if (substr(path, 1, 2) == "./") path = substr(path, 3); \
-		if (index(path, _APP_DIR "/") == 1) path = substr(path, length(_APP_DIR) + 2); \
-		else if (index(path, _CWD "/") == 1) path = substr(path, length(_CWD) + 2); \
-		absolute_path = substr(path, 1, 1) == "/" ? path : _CWD "/" path; \
-		if (system("test -r " quote_for_shell(absolute_path)) != 0) return ""; \
-		return "\033]8;;" render_url(_URL, path, line) "\033\\" \
-	} \
-	{ \
-		rendered_line = ""; \
-		while (match($$0, /`[^`]*`/)) { \
-			code_start = RSTART; \
-			code_length = RLENGTH; \
-			inline_code = substr($$0, code_start + 1, code_length - 2); \
-			gsub(/[[:cntrl:]]/, "?", inline_code); \
-			hyperlink = render_hyperlink(inline_code); \
-			hyperlink_end = hyperlink == "" ? "" : "\033]8;;\033\\"; \
-			rendered_line = rendered_line substr($$0, 1, code_start - 1) hyperlink _OPEN inline_code _CLOSE hyperlink_end; \
-			$$0 = substr($$0, code_start + code_length) \
-		} \
-		$$0 = rendered_line $$0; \
-		$1 \
-	}'
+	-v _ENDING='$1' \
+	"$$_INLINE_CODE_AWK"
 endef
+
+define _INLINE_CODE_AWK_SOURCE
+function replace_placeholder(template, placeholder, value,    position, rendered_template) {
+	rendered_template = ""
+	while ((position = index(template, placeholder))) {
+		rendered_template = rendered_template substr(template, 1, position - 1) value
+		template = substr(template, position + length(placeholder))
+	}
+	return rendered_template template
+}
+function render_url(template, path, line) {
+	if (index(template, "{cwd}") && substr(path, 1, 1) == "/") { template = replace_placeholder(template, "{cwd}", ""); path = substr(path, 2) }
+	else template = replace_placeholder(template, "{cwd}", _CWD)
+	return replace_placeholder(replace_placeholder(template, "{file}", path), "{line}", line == "" ? 1 : line)
+}
+function get_target_definition(name,    key, position, definition, dash) {
+	key = name
+	position = index(_TARGETS, " " key "=")
+	if (!position && _PREFIX != "" && index(key, _PREFIX) == 1) {
+		key = substr(key, length(_PREFIX) + 1)
+		position = index(_TARGETS, " " key "=")
+	}
+	dash = index(key, "-")
+	if (!position && dash > 1 && index(_STAGES, " " substr(key, 1, dash - 1) " ")) {
+		key = substr(key, dash + 1)
+		position = index(_TARGETS, " " key "=")
+	}
+	if (!position) return ""
+	definition = substr(_TARGETS, position + length(key) + 2)
+	return substr(definition, 1, index(definition, " ") - 1)
+}
+function quote_for_shell(text,    quoted_text, position) {
+	quoted_text = ""
+	while ((position = index(text, "\047"))) { quoted_text = quoted_text substr(text, 1, position - 1) "\047\\\047\047"; text = substr(text, position + 1) }
+	return "\047" quoted_text text "\047"
+}
+function render_hyperlink(path,    line, absolute_path, definition) {
+	if (_URL == "") return ""
+	definition = get_target_definition(path)
+	if (definition != "") path = definition
+	else if (path !~ /[\/.]/ || path ~ /[[:space:]]/) return ""
+	line = 1
+	if (match(path, /:[0-9]+$$/)) {
+		line = substr(path, RSTART + 1)
+		path = substr(path, 1, RSTART - 1)
+	}
+	if (substr(path, 1, 2) == "./") path = substr(path, 3)
+	if (index(path, _APP_DIR "/") == 1) path = substr(path, length(_APP_DIR) + 2)
+	else if (index(path, _CWD "/") == 1) path = substr(path, length(_CWD) + 2)
+	absolute_path = substr(path, 1, 1) == "/" ? path : _CWD "/" path
+	if (system("test -r " quote_for_shell(absolute_path)) != 0) return ""
+	return "\033]8;;" render_url(_URL, path, line) "\033\\"
+}
+BEGIN {
+	_TARGETS = " " ENVIRON["_TARGET_LINKS"] " "
+}
+{
+	rendered_line = ""
+	while (match($$0, /`[^`]*`/)) {
+		code_start = RSTART
+		code_length = RLENGTH
+		inline_code = substr($$0, code_start + 1, code_length - 2)
+		gsub(/[[:cntrl:]]/, "?", inline_code)
+		hyperlink = render_hyperlink(inline_code)
+		hyperlink_end = hyperlink == "" ? "" : "\033]8;;\033\\"
+		rendered_line = rendered_line substr($$0, 1, code_start - 1) hyperlink _OPEN inline_code _CLOSE hyperlink_end
+		$$0 = substr($$0, code_start + code_length)
+	}
+	$$0 = rendered_line $$0
+	if (_ENDING == "none") printf "%s", $$0
+	else print
+}
+endef
+
+export _INLINE_CODE_AWK = $(_INLINE_CODE_AWK_SOURCE)
 
 #**
 #* Builds an ANSI escape prefix from a combined color and modifier list.
@@ -4385,7 +5495,7 @@ $(foreach VARIABLE,$1,$(if $(filter simple recursive,$(flavor $(VARIABLE))), \
 endef
 
 #**
-#* What a `semgrep` config's `x-brnshkr` key sets: `+<ruleset>`, `-<ruleset>`, `=<rule>` and `~<rule>@<glob>`.
+#* What a `semgrep` config's `x-brnshkr` key sets: `+<ruleset>`, `-<ruleset>`, `=<rule>`, and `~<rule>@<glob>`.
 #*
 #* parameters:
 #*   config: string
@@ -4393,13 +5503,12 @@ endef
 #* returns: list<string>
 #*
 define _semgrep_overrides
-$(foreach WORD,$(shell $(AWK) '$(_SEMGREP_OVERRIDES_AWK)' '$1' 2>/dev/null),$(if $(filter !%,$(WORD)),$(error \
+$(foreach WORD,$(shell $(AWK) $(call _quote_program,$(_SEMGREP_OVERRIDES_AWK)) '$1' 2>/dev/null),$(if $(filter !%,$(WORD)),$(error \
 	[$(_LABEL)] `$1` line $(patsubst !%,%,$(WORD)) is not a shape `x-brnshkr` takes),$(WORD)))
 endef
 
 #**
-#* Fetches every ruleset `semgrep` runs that is missing from `SEMGREP_CACHE` or older than `SEMGREP_MAX_AGE` days,
-#* then merges them into one `rules.json` with the config's `x-brnshkr` ignores applied.
+#* Fetches stale `semgrep` rulesets and merges them into `rules.json`.
 #*
 #* returns: void
 #*
@@ -4409,6 +5518,7 @@ $(MKDIR) -p "$$cache_directory" || exit $(BRNSHKR_CONFIG_ERROR_CODE); \
 for ruleset in $(SEMGREP_RULESETS); do \
 	cached_ruleset_path="$$cache_directory/$$ruleset.json"; \
 	[ -r "$$cached_ruleset_path" ] && [ -z "$$($(FIND) "$$cached_ruleset_path" -mmin +$$(($(SEMGREP_MAX_AGE) * 1440)))" ] && continue; \
+	[ -z "$${_SPIN_STEP:-}" ] || printf 'Fetching \140%s\140\n' "$$ruleset" >"$$_SPIN_STEP"; \
 	partial_ruleset_path="$$($(MKTEMP) "$$cached_ruleset_path.XXXXXX")" || exit $(BRNSHKR_CONFIG_ERROR_CODE); \
 	$(_SEMGREP_RUN) $(CURL) --silent --show-error --fail --compressed --proto =https --connect-timeout 10 --max-time 120 \
 		-H 'Accept: application/json' -o '$(SEMGREP_CACHE)'/"$${partial_ruleset_path##*/}" '$(SEMGREP_REGISTRY)'/"$$ruleset" \
@@ -4417,9 +5527,18 @@ for ruleset in $(SEMGREP_RULESETS); do \
 		|| $(call log,The `%s` ruleset changed since it was last fetched.,$(COLOR_NOTICE),"$$ruleset"); \
 	$(MV) "$$partial_ruleset_path" "$$cached_ruleset_path" || exit $(BRNSHKR_CONFIG_ERROR_CODE); \
 done; \
-$(SEMGREP_PYTHON) -c "$$_SEMGREP_RULES_PROGRAM" '$(SEMGREP_CACHE)/rules.json' \
-	$(foreach RULESET,$(SEMGREP_RULESETS),'$(SEMGREP_CACHE)/$(RULESET).json') -- \
-	$(foreach IGNORE,$(_SEMGREP_IGNORES),'$(IGNORE)') || exit $(BRNSHKR_CONFIG_ERROR_CODE)
+printf '%s\n' "$$_SEMGREP_RULES_PROGRAM" -- $(SEMGREP_RULESETS) -- $(foreach IGNORE,$(_SEMGREP_IGNORES),'$(IGNORE)') \
+	>"$$cache_directory/rules.inputs.next" || exit $(BRNSHKR_CONFIG_ERROR_CODE); \
+if [ -r "$$cache_directory/rules.json" ] && $(CMP) -s "$$cache_directory/rules.inputs.next" "$$cache_directory/rules.inputs" \
+	&& [ -z "$$($(FIND) "$$cache_directory" -name '*.json' ! -name rules.json -newer "$$cache_directory/rules.json")" ]; then \
+	$(RM) -f "$$cache_directory/rules.inputs.next"; \
+else \
+	[ -z "$${_SPIN_STEP:-}" ] || printf 'Merging rulesets\n' >"$$_SPIN_STEP"; \
+	$(SEMGREP_PYTHON) -c "$$_SEMGREP_RULES_PROGRAM" '$(SEMGREP_CACHE)/rules.json' \
+		$(foreach RULESET,$(SEMGREP_RULESETS),'$(SEMGREP_CACHE)/$(RULESET).json') -- \
+		$(foreach IGNORE,$(_SEMGREP_IGNORES),'$(IGNORE)') || exit $(BRNSHKR_CONFIG_ERROR_CODE); \
+	$(MV) "$$cache_directory/rules.inputs.next" "$$cache_directory/rules.inputs" || exit $(BRNSHKR_CONFIG_ERROR_CODE); \
+fi
 endef
 
 #---vvv programs
@@ -4598,8 +5717,144 @@ END {
 }
 endef
 
+define _PERMISSIONS_AWK_SOURCE
+function trim(untrimmed_text) {
+	sub(/^[[:space:]]+/, "", untrimmed_text)
+	sub(/[[:space:]]+$$/, "", untrimmed_text)
+	return untrimmed_text
+}
+function strip_comma(line_text) {
+	sub(/,$$/, "", line_text)
+	return line_text
+}
+function get_indent(line_text) {
+	match(line_text, /^[[:space:]]*/)
+	return substr(line_text, 1, RLENGTH)
+}
+function get_depth_change(line_text,    character_index, character, depth_delta, is_in_string, is_escaped) {
+	for (character_index = 1; character_index <= length(line_text); character_index += 1) {
+		character = substr(line_text, character_index, 1)
+		if (is_in_string) {
+			if (is_escaped) is_escaped = 0
+			else if (character == "\\") is_escaped = 1
+			else if (character == "\"") is_in_string = 0
+		} else if (character == "\"") is_in_string = 1
+		else if (character == "{" || character == "[") depth_delta += 1
+		else if (character == "}" || character == "]") depth_delta -= 1
+	}
+	return depth_delta
+}
+function get_make_target(entry) {
+	if (entry !~ /^"Bash[(]make [^ :)]+/) return ""
+	entry = substr(entry, 12)
+	match(entry, /^[^ :)]+/)
+	return substr(entry, 1, RLENGTH)
+}
+function is_defined_target(target) {
+	return target == "" || index(defined_targets, " " target " ") > 0
+}
+function get_list_name(line_text) {
+	line_text = trim(line_text)
+	return line_text ~ /^"(allow|ask|deny)": \[$$/ ? substr(line_text, 2, length(line_text) - 5) : ""
+}
+function add(line_text) {
+	output_lines[++output_count] = line_text
+}
+function add_list(list_name, list_indent, has_following,    entry_index) {
+	add(list_indent "\"" list_name "\": [")
+	for (entry_index = 1; entry_index <= shipped_count_by_list[list_name]; entry_index += 1)
+		add(list_indent "  " shipped_entries[list_name, entry_index] (entry_index < shipped_count_by_list[list_name] ? "," : ""))
+	add(list_indent "]" (has_following ? "," : ""))
+}
+function add_missing_lists(list_indent, has_following,    list_index, missing_count, missing_names) {
+	for (list_index = 1; list_index <= list_count; list_index += 1)
+		if (!(list_names[list_index] in start_line_by_list)) missing_names[++missing_count] = list_names[list_index]
+	for (list_index = 1; list_index <= missing_count; list_index += 1)
+		add_list(missing_names[list_index], list_indent, list_index < missing_count || has_following)
+}
+function add_missing_entries(list_name, entry_indent,    entry_index, missing_count, missing_entries, last_line) {
+	for (entry_index = 1; entry_index <= shipped_count_by_list[list_name]; entry_index += 1)
+		if (!((list_name SUBSEP shipped_entries[list_name, entry_index]) in existing_entries))
+			missing_entries[++missing_count] = shipped_entries[list_name, entry_index]
+	last_line = output_lines[output_count]
+	if (missing_count && last_line !~ /[[,]$$/) output_lines[output_count] = last_line ","
+	else if (!missing_count && last_line ~ /,$$/) output_lines[output_count] = strip_comma(last_line)
+	for (entry_index = 1; entry_index <= missing_count; entry_index += 1)
+		add(entry_indent missing_entries[entry_index] (entry_index < missing_count ? "," : ""))
+}
+function is_followed(line_index) {
+	return trim(target_lines[line_index + 1]) !~ /^[}]/
+}
+function is_shipped_elsewhere(line_index,    entry) {
+	entry = strip_comma(trim(target_lines[line_index]))
+	return (entry in list_by_entry) && list_by_entry[entry] != list_by_line[line_index]
+}
+function is_pruned(line_index) {
+	return (strip_comma(trim(target_lines[line_index])) in pruned_entries) && list_by_line[line_index] != "deny"
+}
+FNR == NR {
+	if (get_list_name($$0) != "") {
+		shipped_list = get_list_name($$0)
+		list_names[++list_count] = shipped_list
+	} else if (trim($$0) ~ /^]/) shipped_list = ""
+	else if (shipped_list != "") {
+		shipped_entry = strip_comma(trim($$0))
+		if (shipped_list != "deny" && !is_defined_target(get_make_target(shipped_entry))) pruned_entries[shipped_entry] = 1
+		else {
+			shipped_entries[shipped_list, ++shipped_count_by_list[shipped_list]] = shipped_entry
+			list_by_entry[shipped_entry] = shipped_list
+		}
+	}
+	next
+}
+trim($$0) ~ /^"(permissions|allow|ask|deny)": ([{][}]|[[][]]),?$$/ {
+	opening_end = index($$0, ": ") + 2
+	target_lines[++target_count] = substr($$0, 1, opening_end)
+	target_lines[++target_count] = get_indent($$0) substr($$0, opening_end + 1)
+	next
+}
+{ target_lines[++target_count] = $$0 }
+END {
+	for (line_index = 1; line_index <= target_count; line_index += 1) {
+		line_text = target_lines[line_index]
+		if (!root_index && trim(line_text) ~ /^[{]/) root_index = line_index
+		if (depth == 1 && trim(line_text) == "\"permissions\": {") permissions_index = line_index
+		if (permissions_index && depth == 2 && get_list_name(line_text) != "") {
+			current_list = get_list_name(line_text)
+			start_line_by_list[current_list] = line_index
+		} else if (current_list != "" && trim(line_text) !~ /^]/) {
+			existing_entries[current_list, strip_comma(trim(line_text))] = 1
+			list_by_line[line_index] = current_list
+		}
+		depth += get_depth_change(line_text)
+		if (current_list != "" && depth == 2) {
+			list_by_closing_line[line_index] = current_list
+			current_list = ""
+		}
+	}
+	for (line_index = 1; line_index <= target_count; line_index += 1) {
+		line_text = target_lines[line_index]
+		if (line_index in list_by_closing_line) add_missing_entries(list_by_closing_line[line_index], get_indent(line_text) "  ")
+		if ((line_index in list_by_line) && (is_shipped_elsewhere(line_index) || is_pruned(line_index))) continue
+		add(line_text)
+		if (line_index == permissions_index) add_missing_lists(get_indent(line_text) "  ", is_followed(line_index))
+		if (line_index == root_index && !permissions_index) {
+			add("  \"permissions\": {")
+			add_missing_lists("    ", 0)
+			add("  }" (is_followed(line_index) ? "," : ""))
+		}
+	}
+	for (line_index = 1; line_index <= output_count; line_index += 1) print output_lines[line_index]
+}
+endef
+
 define _SEMGREP_RULES_PROGRAM_SOURCE
 import json, os, sys, tempfile
+try:
+    from ruamel.yaml import YAML
+    load_ruleset = YAML(typ='safe', pure=True).load
+except ImportError:
+    load_ruleset = json.load
 arguments = sys.argv[1:]
 separator = arguments.index('--')
 target, sources, ignores = arguments[0], arguments[1:separator], arguments[separator + 1:]
@@ -4612,7 +5867,7 @@ for ignore in ignores:
 rules = {}
 for source in sources:
     with open(source) as handle:
-        for rule in json.load(handle).get('rules', []):
+        for rule in load_ruleset(handle).get('rules', []):
             rules.setdefault(rule['id'], rule)
 for rule_id, globs in globs_by_rule.items():
     if rule_id in rules:
@@ -4621,6 +5876,70 @@ descriptor, part = tempfile.mkstemp(dir=os.path.dirname(target))
 with os.fdopen(descriptor, 'w') as handle:
     json.dump({'rules': [rule for rule_id, rule in rules.items() if rule_id not in everywhere]}, handle)
 os.replace(part, target)
+endef
+
+define _SHELLCHECK_FENCES_AWK_SOURCE
+function quote_for_shell(text,    quoted_text, position) {
+	quoted_text = ""
+	while ((position = index(text, "\047"))) { quoted_text = quoted_text substr(text, 1, position - 1) "\047\\\047\047"; text = substr(text, position + 1) }
+	return "\047" quoted_text text "\047"
+}
+function mask_placeholders(line,    masked_line) {
+	masked_line = ""
+	while (match(line, /<[A-Za-z][A-Za-z0-9_-]*>/)) {
+		masked_line = masked_line substr(line, 1, RSTART - 1) "_" substr(line, RSTART + 1, RLENGTH - 2) "_"
+		line = substr(line, RSTART + RLENGTH)
+	}
+	return masked_line line
+}
+FNR == 1 { fence_marker = ""; previous_block = "" }
+fence_marker != "" {
+	closing_line = $$0
+	sub(/^[ \t]+/, "", closing_line)
+	sub(/[ \t]+$$/, "", closing_line)
+	if (closing_line ~ /^```+$$/ && length(closing_line) >= length(fence_marker)) {
+		fence_marker = ""
+		previous_block = closing_line
+		if (copy_path != "") { close(copy_path); print copy_path; copy_path = "" }
+	} else if (copy_path != "") print mask_placeholders($$0) > copy_path
+	next
+}
+/^[ \t]*```+/ {
+	language = $$0
+	sub(/^[ \t]+/, "", language)
+	fence_marker = language
+	sub(/[^`].*/, "", fence_marker)
+	sub(/^`+[ \t]*/, "", language)
+	sub(/[ \t].*/, "", language)
+	is_skipped = previous_block == "<!-- brnshkr-skip -->"
+	previous_block = $$0
+	if (is_skipped || (language != "sh" && language != "bash" && language != "shell")) next
+	directory = _DIRECTORY "/" FILENAME
+	system("mkdir -p " quote_for_shell(directory))
+	copy_path = directory "/" (FNR + 1) ".sh"
+	shell_name = language == "bash" ? "bash" : "sh"
+	printf "# shellcheck shell=%s\n", shell_name > copy_path
+	for (padding = 2; padding <= FNR; padding += 1) print "" > copy_path
+	next
+}
+NF { previous_block = $$0; sub(/^[ \t]+/, "", previous_block); sub(/[ \t]+$$/, "", previous_block) }
+endef
+
+define _SHELLCHECK_PAGE_PATHS_AWK_SOURCE
+{
+	line = $$0
+	named_line = ""
+	while ((position = index(line, _DIRECTORY))) {
+		named_line = named_line substr(line, 1, position - 1)
+		line = substr(line, position + length(_DIRECTORY))
+		if (match(line, /\/[0-9]+\.sh/)) {
+			named_line = named_line substr(line, 1, RSTART - 1)
+			line = substr(line, RSTART + RLENGTH)
+		}
+	}
+	print named_line line
+}
+END { exit _STATUS }
 endef
 
 define _SEMGREP_OVERRIDES_AWK
@@ -4749,6 +6068,78 @@ $$configContents = (string) \file_get_contents($$path);
 \file_put_contents($$path, \preg_replace('/@internal(?: \S+)?$$/m', '@internal ' . $$namespace, $$configContents, 1));
 endef
 
+define _RELEASE_AGE_PROGRAM_SOURCE
+declare(strict_types=1);
+
+$$contents   = (string) \file_get_contents($$argv[1]);
+$$minimumAge = ($$argv[2] ?? '') === '' ? null : (int) $$argv[2];
+
+/**
+ * @var array<string, mixed> $$manifest
+ */
+$$manifest = (array) \json_decode($$contents, flags: \JSON_THROW_ON_ERROR);
+
+/**
+ * @var array<string, mixed> $$config
+ */
+$$config = (array) ($$manifest['config'] ?? []);
+
+if (\is_bool($$config['policy'] ?? null) || \is_bool(((array) ($$config['policy'] ?? []))['cooldown'] ?? null)) {
+    echo $$contents;
+
+    exit(0);
+}
+
+/**
+ * @var array<string, mixed> $$policy
+ */
+$$policy = (array) ($$config['policy'] ?? []);
+
+/**
+ * @var array<string, mixed> $$cooldown
+ */
+$$cooldown = (array) ($$policy['cooldown'] ?? []);
+
+if ($$minimumAge === null) {
+    unset($$cooldown['period']);
+} else {
+    $$cooldown['period'] = $$minimumAge;
+}
+
+if ($$cooldown === []) {
+    unset($$policy['cooldown']);
+} else {
+    $$policy['cooldown'] = (object) $$cooldown;
+}
+
+if ($$policy === []) {
+    unset($$config['policy']);
+} else {
+    $$config['policy'] = (object) $$policy;
+}
+
+if ($$config === []) {
+    unset($$manifest['config']);
+} else {
+    $$manifest['config'] = (object) $$config;
+}
+
+if (\json_encode((object) $$manifest) === \json_encode(\json_decode($$contents))) {
+    echo $$contents;
+
+    exit(0);
+}
+
+$$indentation = \preg_match('/^([ \t]+)"/m', $$contents, $$matches) === 1 ? $$matches[1] : '    ';
+$$encoded     = \json_encode((object) $$manifest, \JSON_PRETTY_PRINT | \JSON_UNESCAPED_SLASHES | \JSON_UNESCAPED_UNICODE | \JSON_THROW_ON_ERROR);
+
+echo \preg_replace_callback(
+    '/^(?: {4})+/m',
+    static fn (array $$spaces): string => \str_repeat($$indentation, \intdiv(\mb_strlen($$spaces[0]), 4)),
+    $$encoded,
+), "\n";
+endef
+
 define _LAYOUT_AWK_SOURCE
 BEGIN {
 	relative_path = substr(config_path, length(project_path) + 2)
@@ -4802,7 +6193,7 @@ if [ '$(_CHANGELOG_MAJOR)' = '0' ] \
 	$(call log,Nothing written.,$(COLOR_NOTICE)); \
 else \
 	$(MKDIR) -p '$(CHANGELOG_DIR)'; \
-	$(CAT) > '$(_CHANGELOG_FILE).added'; \
+	$(CAT) >'$(_CHANGELOG_FILE).added'; \
 	{ \
 		$(AWK) 'NR == 1 { has_title = $$0 == "$(CHANGELOG_TITLE)" } END { exit !has_title }' \
 			'$(_CHANGELOG_FILE)' 2>/dev/null \
@@ -4812,7 +6203,7 @@ else \
 			$(AWK) "$$_CHANGELOG_MERGE_AWK" \
 			'$(_CHANGELOG_FILE).added' \
 			$$([ -r '$(_CHANGELOG_FILE)' ] && printf '%s' '$(_CHANGELOG_FILE)'); \
-	} > '$(_CHANGELOG_FILE).new'; \
+	} >'$(_CHANGELOG_FILE).new'; \
 	$(RM) -f '$(_CHANGELOG_FILE).added'; \
 	if [ ! -r '$(_CHANGELOG_FILE)' ]; then \
 		$(MV) '$(_CHANGELOG_FILE).new' '$(_CHANGELOG_FILE)' \
@@ -4833,7 +6224,7 @@ declare(strict_types=1);
 use Rector\Config\RectorConfig;
 use Rector\Contract\Rector\RectorInterface;
 use Rector\DependencyInjection\LazyContainerFactory;
-use Rector\Skipper\SkipCriteriaResolver\SkippedClassResolver;
+use Rector\Skipper\Skipper\Skipper;
 use TwigCsFixer\Config\Config;
 
 [, $$autoloaderPath, $$toolName, $$configPath, $$urlTemplate, $$appDirectory, $$hostDirectory] = $$argv;
@@ -4855,7 +6246,7 @@ if ($$toolName === 'rector') {
     $$rules = $$rectorConfig->findByContract(RectorInterface::class);
 
     $$skippedRuleNames = \array_keys(\array_filter(
-        $$rectorConfig->make(SkippedClassResolver::class)->resolve(),
+        $$rectorConfig->make(Skipper::class)->resolveSkippedClasses(),
         static fn (?array $$paths): bool => $$paths === null,
     ));
 } else {
@@ -4907,6 +6298,109 @@ if ($$skippedRuleNames !== []) {
 }
 
 \printf('Loaded %d rules%s', \count($$ruleNames), \PHP_EOL);
+endef
+
+define _IMAGE_ARGUMENTS_AWK_SOURCE
+BEGIN { RS = "\037" }
+{
+	sub(/^ +/, "")
+	if ($$0 == "") next
+	position = index($$0, "=")
+	line_count = split(substr($$0, position + 1), lines, "\036")
+	value = ""
+	for (line_index = 1; line_index <= line_count; line_index += 1) {
+		line = lines[line_index]
+		gsub(/^[ \t\r\f\013]+|[ \t\r\f\013]+$$/, "", line)
+		if (line != "") value = value (value == "" ? "" : " ") line
+	}
+	print "--build-arg"
+	print substr($$0, 1, position) value
+}
+endef
+
+define _GIT_REMOTE_AWK_SOURCE
+{
+	url = $$0
+	sub(/[.]git$$/, "", url)
+	sub(/^[a-z+]+:\/\//, "", url)
+	sub(/^[^@\/]*@/, "", url)
+	if (match(url, /[\/:]/)) print "https://" substr(url, 1, RSTART - 1) " " substr(url, RSTART + 1)
+}
+endef
+
+define _IMAGE_LABELS_AWK_SOURCE
+function read_string(    value, character) {
+	value = ""
+	while (position <= text_length) {
+		character = substr(text, position, 1)
+		position += 1
+		if (character == "\"") return value
+		if (character == "\\") {
+			character = substr(text, position, 1)
+			position += 1
+			if (character == "n") character = "\n"
+			else if (character == "t") character = "\t"
+		}
+		value = value character
+	}
+	return value
+}
+function read_token(    character) {
+	while (position <= text_length && index(" \t\r\n", substr(text, position, 1))) position += 1
+	character = substr(text, position, 1)
+	position += 1
+	if (character == "\"") { token_value = read_string(); return "string" }
+	if (index("{}[]:,", character)) return character
+	while (position <= text_length && !index(" \t\r\n{}[]:,", substr(text, position, 1))) position += 1
+	return "literal"
+}
+function read_names(token, is_nested,    key, value_token, value, names) {
+	if (token == "string") return token_value
+	names = ""
+	if (token == "{") {
+		while (read_token() == "string") {
+			key = token_value
+			read_token()
+			value_token = read_token()
+			value = read_names(value_token, 1)
+			if (key == "name" && value_token == "string") names = value
+			if (read_token() != ",") break
+		}
+	} else if (token == "[") {
+		while ((token = read_token()) != "]" && token != "") {
+			value = read_names(token, 1)
+			if (!is_nested && value != "") names = names (names == "" ? "" : "\037") value
+			if (read_token() != ",") break
+		}
+	}
+	return names
+}
+function join(names, separator) { gsub(/\037/, separator, names); return names }
+{ text = text $$0 "\n" }
+END {
+	text_length = length(text)
+	position = 1
+	if (read_token() == "{") {
+		while (read_token() == "string") {
+			key = token_value
+			read_token()
+			token = read_token()
+			value_by_key[key] = read_names(token, 0)
+			if (key == "authors" && token != "literal") has_authors = 1
+			if (read_token() != ",") break
+		}
+	}
+	vendor = value_by_key["name"]
+	sub(/^@/, "", vendor)
+	vendor = index(vendor, "/") ? substr(vendor, 1, index(vendor, "/") - 1) : _GITHUB_OWNER
+	authors = join(has_authors ? value_by_key["authors"] : value_by_key["author"], ", ")
+	if (authors == "") authors = _GITHUB_OWNER
+	print "org.opencontainers.image.vendor=" vendor
+	print "org.opencontainers.image.authors=" authors
+	if (value_by_key["description"] != "") print "org.opencontainers.image.description=" value_by_key["description"]
+	if (value_by_key["license"] != "") print "org.opencontainers.image.licenses=" join(value_by_key["license"], " OR ")
+	if (value_by_key["homepage"] != "") print "org.opencontainers.image.documentation=" value_by_key["homepage"]
+}
 endef
 
 define _CHANGELOG_SECTION_AWK_SOURCE
@@ -5150,7 +6644,8 @@ END {
 endef
 
 define _CHANGELOG_AWK_SOURCE
-function sort_pair(keys, values, count,    position, sorted_position, key_held, value_held) {
+function sort_pair(keys, values,    count, position, sorted_position, key_held, value_held) {
+	count = length(keys)
 	for (position = 2; position <= count; position += 1) {
 		key_held = keys[position]
 		value_held = values[position]
@@ -5176,11 +6671,13 @@ function to_readable_scope(scope,    parts, count, index_, word, out) {
 }
 function render(section, label,    position, inner, seconds, second_names, keys, entries, second, out) {
 	out = unscoped_entries[section, label]
+	split("", seconds)
+	split("", second_names)
 	for (position = 1; position <= second_count[section, label]; position += 1) {
 		seconds[position] = second_name[section, label, position]
 		second_names[position] = second_name[section, label, position]
 	}
-	sort_pair(seconds, second_names, second_count[section, label])
+	sort_pair(seconds, second_names)
 	for (position = 1; position <= second_count[section, label]; position += 1) {
 		second = seconds[position]
 		if (out != "") out = out "\n"
@@ -5191,7 +6688,7 @@ function render(section, label,    position, inner, seconds, second_names, keys,
 			keys[inner] = sub_key[section, label, second, inner]
 			entries[inner] = sub_entry[section, label, second, inner]
 		}
-		sort_pair(keys, entries, sub_count[section, label, second])
+		sort_pair(keys, entries)
 		for (inner = 1; inner <= sub_count[section, label, second]; inner += 1) out = out entries[inner] "\n"
 	}
 	return out
@@ -5206,6 +6703,7 @@ function flush(section, version, compare,    position, label, printed_labels, ou
 	if (_all != "" && !(section in section_commit_count)) return ""
 	if (_major != "" && get_major(version) != _major) return ""
 	out = (version == "") ? "" : "## " ((compare != "") ? "[" version "](" compare ")" : version) "\n"
+	if (_initial != "" && section == last_section) return out ((out == "") ? "" : "\n") _initial "\n"
 	if (!(section in has_content)) return out ((out == "") ? "" : "\n") "_No changes_\n"
 	if ((section in breaking)) out = out "\n### " breaking_label "\n\n" breaking[section]
 	for (position = 1; position <= rank; position += 1) {
@@ -5227,6 +6725,7 @@ BEGIN {
 	_version = ENVIRON["_CHANGELOG_VERSION"]
 	_compare = ENVIRON["_CHANGELOG_COMPARE"]
 	_all = ENVIRON["_CHANGELOG_ALL"]
+	_initial = ENVIRON["_CHANGELOG_INITIAL"]
 	_commits = ENVIRON["_CHANGELOG_COMMITS"]
 	_types = ENVIRON["_CHANGELOG_TYPES"]
 	_major = ENVIRON["_CHANGELOG_MAJOR"]
@@ -5334,6 +6833,7 @@ BEGIN {
 	has_content[section] = 1
 }
 END {
+	last_section = section
 	for (index_ = 0; index_ <= section; index_ += 1) {
 		rendered_section = flush(index_, section_version[index_], (_all != "") ? section_compare[index_] : _compare)
 		if (rendered_section == "") continue
@@ -5346,6 +6846,24 @@ END {
 endef
 
 define _FRESH_ESCAPE_AWK_SOURCE
+function unquote(quoted,    unquoted, character, escapes, position) {
+	escapes = "a\007b\010t\011n\012v\013f\014r\015\"\"\\\\"
+	unquoted = ""
+	quoted = substr(quoted, 2, length(quoted) - 2)
+	while ((position = index(quoted, "\\"))) {
+		unquoted = unquoted substr(quoted, 1, position - 1)
+		character = substr(quoted, position + 1, 1)
+		if (character ~ /[0-7]/) {
+			unquoted = unquoted sprintf("%c", substr(quoted, position + 1, 1) * 64 + substr(quoted, position + 2, 1) * 8 + substr(quoted, position + 3, 1))
+			quoted = substr(quoted, position + 4)
+		} else {
+			unquoted = unquoted (index(escapes, character) % 2 ? substr(escapes, index(escapes, character) + 1, 1) : character)
+			quoted = substr(quoted, position + 2)
+		}
+	}
+	return unquoted quoted
+}
+/^".*"$$/ { $$0 = unquote($$0) }
 {
 	escaped_line = ""
 	while (match($$0, /[][*?\\]/)) {
@@ -5391,6 +6909,20 @@ function truncate(text, width_limit,    position, byte_count, character, taken_w
 		taken_width += get_character_width(character)
 	}
 	return truncated_text "…"
+}
+function replace_placeholder(template, placeholder, value,    position, rendered_template) {
+	rendered_template = ""
+	while ((position = index(template, placeholder))) {
+		rendered_template = rendered_template substr(template, 1, position - 1) value
+		template = substr(template, position + length(placeholder))
+	}
+	return rendered_template template
+}
+function render_url(template, path, line) {
+	if (template == "") return ""
+	if (index(template, "{cwd}") && substr(path, 1, 1) == "/") { template = replace_placeholder(template, "{cwd}", ""); path = substr(path, 2) }
+	else template = replace_placeholder(template, "{cwd}", ENVIRON["_CURDIR"])
+	return replace_placeholder(replace_placeholder(template, "{file}", path), "{line}", line == "" ? 1 : line)
 }
 endef
 
@@ -5445,20 +6977,24 @@ function get_location_text(file, line) {
 	file = strip_directory(get_project_path(file), ENVIRON["_CURDIR"])
 	return (file ~ /^\// ? file : "./" file) (line != "" ? ":" line : "")
 }
-function render_link(text, file, line,    url, position) {
-	url = ENVIRON["_EDITOR_URL_TEMPLATE"]
-	if (url == "" || file == "" || _IS_NO_COLOR != "") return text
-	file = get_project_path(file)
-	if (index(url, "{cwd}") && substr(file, 1, 1) == "/") { gsub(/\{cwd\}/, "", url); file = substr(file, 2) }
-	else gsub(/\{cwd\}/, ENVIRON["_CURDIR"], url)
-	position = index(url, "{file}")
-	if (position) url = substr(url, 1, position - 1) file substr(url, position + 6)
-	position = index(url, "{line}")
-	if (position) url = substr(url, 1, position - 1) (line == "" ? 1 : line) substr(url, position + 6)
-	return "\033]8;;" url "\033\\" text "\033]8;;\033\\"
+function render_link(text, file, line) {
+	if (ENVIRON["_EDITOR_URL_TEMPLATE"] == "" || file == "" || _IS_NO_COLOR != "") return text
+	return "\033]8;;" render_url(ENVIRON["_EDITOR_URL_TEMPLATE"], get_project_path(file), line) "\033\\" text "\033]8;;\033\\"
 }
-function add(identifier, message, file, line) {
+function escape_field(text,    escaped, position, character) {
+	escaped = ""
+	for (position = 1; position <= length(text); position += 1) {
+		character = substr(text, position, 1)
+		if (character == "\\" || character == "\"") escaped = escaped "\\" character
+		else if (character == "\t") escaped = escaped "\\t"
+		else if (character == "\n") escaped = escaped "\\n"
+		else escaped = escaped character
+	}
+	return escaped
+}
+function add(identifier, message, file, line,    raw_message) {
 	if (identifier == "" || identifier == "null") return
+	raw_message = (_IDENTIFIER == "" ? escape_field(message) : message)
 	identifier = unescape(identifier)
 	message = unescape(message)
 	if (!(identifier in seen_identifiers)) { seen_identifiers[identifier] = 1; order[++total] = identifier }
@@ -5466,6 +7002,9 @@ function add(identifier, message, file, line) {
 	if (example[identifier] == "") example[identifier] = message
 	location_file[identifier, count[identifier]] = file
 	location_line[identifier, count[identifier]] = line
+	identifier_by_finding[++finding_total] = identifier
+	position_by_finding[finding_total] = count[identifier]
+	message_by_finding[finding_total] = raw_message
 	open_identifier = identifier
 }
 function update_open_location(file, line, is_start_line,    position) {
@@ -5512,6 +7051,8 @@ _IDENTIFIER != "" && _MESSAGE != "" {
 	record_file = get_file(pending)
 	if (record_file != "") current_file = record_file
 	record_identifier = get_value(pending, _IDENTIFIER)
+	if (record_identifier == "") record_identifier = get_number(pending, _IDENTIFIER)
+	if (record_identifier == "" && get_value(pending, _MESSAGE) != "") record_identifier = "none"
 	if (!is_in_suppressed_messages && record_identifier != "" && record_identifier != "null") {
 		add(record_identifier, get_value(pending, _MESSAGE), current_file, get_line(pending))
 		is_location_file_carried = (record_file == "")
@@ -5535,7 +7076,18 @@ END {
 		for (item = 1; item <= size; item += 1) {
 			gsub(/^[ \t]*"|"[ \t]*$$/, "", parts[item])
 			add(parts[item], "", listed_file, "")
+			if (!(listed_file in rules_by_listed_file)) listed_files[++listed_total] = listed_file
+			rules_by_listed_file[listed_file] = rules_by_listed_file[listed_file] (rules_by_listed_file[listed_file] == "" ? "" : ", ") unescape(parts[item])
 		}
+	}
+	rest = buffer
+	while (_FORMAT == "tsv" && _MESSAGE == "" && _FILE_KEY != "" && match(rest, "\"" _FILE_KEY "\"[ \t]*:[ \t]*\"")) {
+		rest = substr(rest, RSTART + RLENGTH)
+		match(rest, /^([^"\\]|\\.)*/)
+		diffed_file = unescape(substr(rest, RSTART, RLENGTH))
+		file_record = rest
+		if (match(file_record, "\"" _FILE_KEY "\"[ \t]*:")) file_record = substr(file_record, 1, RSTART - 1)
+		diff_by_file[diffed_file] = get_value(file_record, "diff")
 	}
 	for (outer = 1; outer < total; outer += 1)
 		for (inner = 1; inner <= total - outer; inner += 1)
@@ -5548,6 +7100,21 @@ END {
 		gsub(/\n/, "\n" padding, raw)
 		if (raw ~ /[^ \t\n]/) printf "%s%s\n", padding, raw
 		exit _STATUS
+	}
+	if (_FORMAT == "tsv") {
+		for (position = 1; position <= listed_total; position += 1) {
+			listed_file = listed_files[position]
+			printf "%s\t\t\t%s\t%s\n", escape_field(listed_file), diff_by_file[listed_file], escape_field(rules_by_listed_file[listed_file])
+		}
+		for (position = 1; listed_total == 0 && position <= finding_total; position += 1) {
+			identifier = identifier_by_finding[position]
+			file = location_file[identifier, position_by_finding[position]]
+			if (file != "") file = strip_directory(get_project_path(file), ENVIRON["_CURDIR"])
+			sub(/^\.\//, "", file)
+			printf "%s\t%s\t%s\t\t%s\n", escape_field(file), location_line[identifier, position_by_finding[position]], message_by_finding[position], escape_field(identifier)
+		}
+		has_findings = (total > 0)
+		exit has_findings
 	}
 	if (total == 0) { printf "%s$(call text,✔,$(COLOR_SUCCESS)) $(call text,No findings,$(COLOR_DESCRIPTION))\n", padding; exit }
 	for (position = 1; position <= total; position += 1) {
@@ -5575,21 +7142,12 @@ $(_TEXT_AWK_SOURCE)
 function trim(string) { gsub(/^[ \t\r\n]+|[ \t\r\n]+$$/, "", string); return string }
 function get_leaf(path) { sub(/.*\//, "", path); return path }
 function repeat(text, count,    out) { out = ""; while (count-- > 0) out = out text; return out }
-function render_url(template, file, line) {
-	if (template == "") return ""
-	if (index(template, "{cwd}") && substr(file, 1, 1) == "/") { gsub(/\{cwd\}/, "", template); file = substr(file, 2) }
-	else gsub(/\{cwd\}/, ENVIRON["_CURDIR"], template)
-	gsub(/\{wslDistro\}/, ENVIRON["WSL_DISTRO_NAME"], template)
-	gsub(/\{file\}/, file, template)
-	gsub(/\{line\}/, line, template)
-	return template
-}
-function render_link(text, path, line_number,    url) {
+function render_link(text, path, line_number, color,    url) {
 	if (index(path, ENVIRON["_APP_DIR"] "/") == 1) path = substr(path, length(ENVIRON["_APP_DIR"]) + 2)
 	if (index(path, ENVIRON["_CURDIR"] "/") == 1) path = substr(path, length(ENVIRON["_CURDIR"]) + 2)
 	url = (path != "" ? render_url(ENVIRON["_EDITOR_URL_TEMPLATE"], path, line_number) : "")
 	if (url == "" || ENVIRON["_IS_NO_COLOR"]) return text
-	return "\033]8;;" url "\033\\" text "\033]8;;\033\\"
+	return "\033]8;;" url "\033\\" color text "\033]8;;\033\\"
 }
 function get_named_path(path) { return index(path, ENVIRON["_CURDIR"] "/") == 1 ? "./" substr(path, length(ENVIRON["_CURDIR"]) + 2) : path }
 function strip_verbosity(text) { sub("[ \t]*" marker_pattern "([ \t]|$$)", "", text); return text }
@@ -5994,7 +7552,6 @@ function get_tree_max(scope_path, depth, section, mode,    best, idx, width, chi
 	if (is_scope_target(scope_path)) {
 		for (idx = 1; idx <= section_count[scope_path, section] + 0; idx += 1) {
 			if (!is_entry_visible(scope_path, section, idx)) continue
-			if (mode == "value" && section_description[scope_path, section, idx] == "") continue
 			value = section_text[scope_path, section, idx]
 			if (mode == "value" && ENVIRON["_HAS_RESOLVE_ARGUMENT"] != "" && section_name[scope_path, section, idx] in ENVIRON) value = get_resolved_value(section_name[scope_path, section, idx])
 			width = (mode == "value") ? length(value) : (mode == "source") ? length(variable_source[section_name[scope_path, section, idx]]) : (depth + 2) * ENVIRON["INDENT"] + length(section_name[scope_path, section, idx])
@@ -6031,8 +7588,8 @@ function walk(scope_path, depth, section, column,    render_scope, padding, widt
 			else if (section == "functions") { extra = render_inline_code(fit(extra, column + 2)); text = render_inline_code(text) }
 			else if (section == "description") text = render_inline_code(fit(text, (depth + 2) * ENVIRON["INDENT"]))
 			linked_entry = (section == "variables" && variable_source_file[entry] != "") \
-				? render_link(entry, variable_source_file[entry], variable_source_line[entry]) \
-				: render_link(entry, section_file[scope_path, section, idx], section_line[scope_path, section, idx])
+				? render_link(entry, variable_source_file[entry], variable_source_line[entry], ENVIRON["_ENTRY_OPEN"]) \
+				: render_link(entry, section_file[scope_path, section, idx], section_line[scope_path, section, idx], ENVIRON["_ENTRY_OPEN"])
 			entry_pad = width - length(entry)
 			if (entry_pad < 0) entry_pad = 0
 			padded_entry = linked_entry repeat(" ", entry_pad)
@@ -6044,7 +7601,7 @@ function walk(scope_path, depth, section, column,    render_scope, padding, widt
 					format = sprintf("%2s  %s%s", extra, text, repeat(" ", description_column - get_display_width(text)))
 					printf "%s$(call text,%s,$(COLOR_ENTRY))  $(call text,%s (%s),$(COLOR_DESCRIPTION))\n", padding, padded_entry, format, description
 				} else {
-					printf "%s$(call text,%s,$(COLOR_ENTRY))  $(call text,%2s  %s,$(COLOR_DESCRIPTION))\n", padding, padded_entry, extra, fit(terminal_width > 0 ? text : truncate(text, ENVIRON["VALUE_WIDTH"] + 0), column + extra_width + 4)
+					printf "%s$(call text,%s,$(COLOR_ENTRY))  $(call text,%2s  %s,$(COLOR_DESCRIPTION))\n", padding, padded_entry, extra, truncate(text, description_column)
 				}
 			} else if (section == "commands") {
 				printf "%s$(call text,%s,$(COLOR_ENTRY))  $(call text,%s,$(COLOR_DESCRIPTION))\n", padding, padded_entry, text
@@ -6096,11 +7653,28 @@ function render_environment_value(value) { gsub(/\n/, " ", value); gsub(/[[:cntr
 function get_resolved_value(name,    value) { value = trim(ENVIRON[name]); gsub(/[[:cntrl:]]/, "?", value); return value }
 function print_environment_row(name, path, line_number, value, replacement_note,    indentation, linked_name) {
 	indentation = repeat(" ", 2 * ENVIRON["INDENT"])
-	linked_name = render_link(name, path, line_number) repeat(" ", environment_name_width - length(name))
+	linked_name = render_link(name, path, line_number, ENVIRON["_ENTRY_OPEN"]) repeat(" ", environment_name_width - length(name))
 	if (replacement_note == "") printf "%s$(call text,%s,$(COLOR_ENTRY))  $(call text,%s,$(COLOR_DESCRIPTION))\n", indentation, linked_name, value
 	else printf "%s$(call text,%s,$(COLOR_ENTRY))  $(call text,%s  (%s),$(COLOR_DESCRIPTION))\n", indentation, linked_name, value repeat(" ", environment_value_width - get_display_width(value)), render_inline_code(replacement_note)
 }
-function print_environment(    listed_names, name_index, exported_name, exported_names, exported_name_count, sort_index, compare_index, held_name, record_fields, record_index, record_path, previous_record_path, replacement_note) {
+function is_listed_name(name,    filter_index) {
+	if (!env_filter_count) return 1
+	for (filter_index = 1; filter_index <= env_filter_count; filter_index += 1) if (index(tolower(name), tolower(env_filters[filter_index])) == 1) return 1
+	return 0
+}
+function print_environment_file(path, status, detail,    indentation, mark, note) {
+	indentation = repeat(" ", ENVIRON["INDENT"])
+	mark = status == "missing" ? "⨯" : "✓"
+	if (status == "skipped") note = "skipped since `" get_named_path(detail) "` exists"
+	else if (status == "dump") note = "replaces every other environment file"
+	else if (status == "dump-for-other-environment") note = "skipped since `" detail "` differs"
+	else if (status == "dump-without-array") note = "skipped since it returns no array"
+	if (status == "missing") printf "%s$(call text,%s %s,$(COLOR_DESCRIPTION))\n", indentation, mark, get_named_path(path)
+	else if (note == "") printf "%s$(call text,%s %s,$(COLOR_SCOPE))\n", indentation, mark, get_named_path(path)
+	else printf "%s$(call text,%s %s,$(COLOR_SCOPE))  $(call text,(%s),$(COLOR_DESCRIPTION))\n", indentation, mark, get_named_path(path), render_inline_code(note)
+}
+function print_environment(    listed_names, name_index, exported_name, exported_names, exported_name_count, sort_index, compare_index, held_name, record_fields, record_field_count, record_index, has_file_label, replacement_note) {
+	env_filter_count = split(ENVIRON["_ENV_FILTERS"], env_filters, /[[:space:]]+/)
 	split(ENVIRON["_HIDDEN_NAMES"], listed_names, /[[:space:]]+/)
 	for (name_index in listed_names) if (listed_names[name_index] != "") is_hidden_name[listed_names[name_index]] = 1
 	split(ENVIRON["_COMMAND_LINE_NAMES"], listed_names, /[[:space:]]+/)
@@ -6109,13 +7683,14 @@ function print_environment(    listed_names, name_index, exported_name, exported
 	for (record_index = 1; record_index <= dotenv_record_count; record_index += 1) {
 		if (split(dotenv_records[record_index], record_fields, "\037") < 5) continue
 		is_dotenv_name[record_fields[2]] = 1
+		if (!is_listed_name(record_fields[2])) continue
 		if (length(record_fields[2]) > environment_name_width) environment_name_width = length(record_fields[2])
 		if (get_display_width(render_environment_value(record_fields[3])) > environment_value_width) environment_value_width = get_display_width(render_environment_value(record_fields[3]))
 	}
 	split(ENVIRON["_EXPORTED_NAMES"], listed_names, /[[:space:]]+/)
 	for (name_index in listed_names) {
 		exported_name = listed_names[name_index]
-		if (exported_name == "" || exported_name in is_hidden_name || exported_name in is_dotenv_name || !(exported_name in ENVIRON)) continue
+		if (exported_name == "" || exported_name in is_hidden_name || exported_name in is_dotenv_name || !(exported_name in ENVIRON) || !is_listed_name(exported_name)) continue
 		if (verbosity < 3 && (exported_name ~ /^_/ || exported_name == "MAKEFLAGS" || exported_name == "SHELL")) continue
 		exported_names[++exported_name_count] = exported_name
 		if (length(exported_name) > environment_name_width) environment_name_width = length(exported_name)
@@ -6131,11 +7706,10 @@ function print_environment(    listed_names, name_index, exported_name, exported
 		print_environment_row(exported_name, variable_definition_file[exported_name], variable_definition_line[exported_name], render_environment_value(ENVIRON[exported_name]), "")
 	}
 	for (record_index = 1; record_index <= dotenv_record_count; record_index += 1) {
-		if (split(dotenv_records[record_index], record_fields, "\037") < 5) continue
-		record_path = get_named_path(record_fields[1])
-		if (previous_record_path == "") printf "\n$(call text,Environment files:,$(COLOR_SECTION_LABEL))\n"
-		if (record_path != previous_record_path) printf "%s$(call text,%s,$(COLOR_SCOPE))\n", repeat(" ", ENVIRON["INDENT"]), record_path
-		previous_record_path = record_path
+		record_field_count = split(dotenv_records[record_index], record_fields, "\037")
+		if (record_field_count == 4 && !has_file_label++) printf "\n$(call text,Environment files:,$(COLOR_SECTION_LABEL))\n"
+		if (record_field_count == 4) print_environment_file(record_fields[1], record_fields[3], record_fields[4])
+		if (record_field_count < 5 || !is_listed_name(record_fields[2])) continue
 		replacement_note = ""
 		if (record_fields[2] in is_command_line_name) replacement_note = "replaced by the command line"
 		else if (record_fields[4] == "environment") replacement_note = "replaced by the environment"
@@ -6250,6 +7824,8 @@ function get_target_name(name) { return (name in resolved_name) ? resolved_name[
 { while (match($$0, /\$$\(call _target,[a-zA-Z0-9_.-]+\)/)) $$0 = substr($$0, 1, RSTART - 1) get_target_name(substr($$0, RSTART + 15, RLENGTH - 16)) substr($$0, RSTART + RLENGTH) }
 { gsub(/\$$\(_TARGET_PREFIX\)/, ENVIRON["_TARGET_PREFIX"]) }
 
+/^[A-Za-z0-9_.-]+([ \t]+[A-Za-z0-9_.-]+)*:[ \t]+(export[ \t]+)?[A-Za-z_][A-Za-z0-9_]*[ \t]*[+:?]?=/ { next }
+
 /^[A-Za-z0-9_.-]+([ \t]+[A-Za-z0-9_.-]+)*:([^=]|$$)/ {
 	split($$0, parts, ":")
 	description = get_description()
@@ -6312,7 +7888,7 @@ END {
 	if (unknown_filter_count > 0) {
 		unknown_message = ""
 		for (filter_idx = 1; filter_idx <= unknown_filter_count; filter_idx += 1) {
-			separator = (filter_idx == 1 ? "" : (filter_idx == unknown_filter_count ? " and " : ", "))
+			separator = (filter_idx == 1 ? "" : (filter_idx < unknown_filter_count ? ", " : (unknown_filter_count > 2 ? ", and " : " and ")))
 			unknown_message = unknown_message separator sprintf("`%s`", unknown_filters[filter_idx])
 		}
 		unknown_label = (unknown_filter_count == 1 ? "scope" : "scopes")
@@ -6370,22 +7946,3 @@ END {
 	has_printed += print_section(has_printed, "commands", "Available commands:", command_column)
 }
 endef
-
-export EDITOR_URL
-
-$(call _target,cc): _ARG_VALUES = $(_CACHE_NAMES)
-$(call _target,cc): _ARG_FILES = $(_CACHES)
-$(call _target,changelog): export _CHANGELOG_AWK = $(_CHANGELOG_AWK_SOURCE)
-$(call _target,changelog): export _CHANGELOG_MERGE_AWK = $(_CHANGELOG_MERGE_AWK_SOURCE)
-$(call _target,changelog): export _CHANGELOG_SECTION_AWK = $(_CHANGELOG_SECTION_AWK_SOURCE)
-$(call _target,configs): export _GITATTRIBUTES_PROGRAM = $(_GITATTRIBUTES_PROGRAM_SOURCE)
-$(call _target,configs): export _LAYOUT_AWK = $(_LAYOUT_AWK_SOURCE)
-$(call _target,configs): export _MANAGED_BLOCK_AWK = $(_MANAGED_BLOCK_AWK_SOURCE)
-$(call _target,configs): export _NAME_INTERNAL_TAG_PROGRAM = $(_NAME_INTERNAL_TAG_PROGRAM_SOURCE)
-$(call _target,configs): _ARG_VALUES = $(_CONFIG_NAMES) tools t local l force f
-$(call _target,configs): _ARG_FILES = $(_CONFIG_FILES)
-$(call _target,fresh): export _FRESH_ESCAPE_AWK = $(_FRESH_ESCAPE_AWK_SOURCE)
-$(call _target,fresh): export _FRESH_KEPT_AWK = $(_FRESH_KEPT_AWK_SOURCE)
-$(call _target,help): export _HELP_AWK = $(_HELP_AWK_SOURCE)
-$(call _target,help): export _DOTENV_REPORT_AWK = $(_DOTENV_AWK)
-$(_GROUPS): export _GROUP_AWK = $(_GROUP_AWK_SOURCE)

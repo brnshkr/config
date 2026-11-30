@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Brnshkr\Config\PhpStan\Rule\Trait;
 
+use Brnshkr\Config\PhpStan\Rule\Architecture\MethodAttributeSelector;
 use Brnshkr\Config\Str;
 use PHPat\Selector\Selector;
 use PHPat\Selector\SelectorInterface;
@@ -11,6 +12,7 @@ use PHPat\Test\Builder\BuildStep;
 use PHPat\Test\PHPat;
 
 use function array_map;
+use function array_merge;
 use function sprintf;
 
 /**
@@ -29,6 +31,14 @@ trait ArchitectureRuleTrait
     }
 
     /**
+     * @param non-empty-string|SelectorInterface $namespace
+     */
+    private static function selectNamespace(string|SelectorInterface $namespace): SelectorInterface
+    {
+        return $namespace instanceof SelectorInterface ? $namespace : Selector::inNamespace($namespace);
+    }
+
+    /**
      * @param non-empty-string $root
      * @param list<non-empty-string> $excludedNamespaces
      */
@@ -42,18 +52,19 @@ trait ArchitectureRuleTrait
             );
     }
 
-    /**
-     * @param non-empty-string $namespace
-     */
-    private static function selectInstantiableClassesIn(string $namespace): SelectorInterface
+    private static function selectClasses(SelectorInterface $selector): SelectorInterface
     {
         return Selector::AllOf(
-            Selector::inNamespace($namespace),
+            $selector,
             Selector::Not(Selector::isInterface()),
             Selector::Not(Selector::isEnum()),
             Selector::Not(Selector::isTrait()),
-            Selector::Not(Selector::isAbstract()),
         );
+    }
+
+    private static function selectInstantiableClasses(SelectorInterface $selector): SelectorInterface
+    {
+        return Selector::AllOf(self::selectClasses($selector), Selector::Not(Selector::isAbstract()));
     }
 
     /**
@@ -62,6 +73,17 @@ trait ArchitectureRuleTrait
     private static function selectByClassnameSuffix(string $suffix): SelectorInterface
     {
         return Selector::classname(sprintf('/%s$/', $suffix), true);
+    }
+
+    /**
+     * @param non-empty-string ...$attributes
+     */
+    private static function selectByAttribute(string ...$attributes): SelectorInterface
+    {
+        return Selector::AnyOf(...array_merge(...array_map(static fn (string $attribute): array => [
+            Selector::appliesAttribute($attribute),
+            new MethodAttributeSelector($attribute),
+        ], $attributes)));
     }
 
     /**
@@ -96,8 +118,41 @@ trait ArchitectureRuleTrait
             ->classes(Selector::AllOf(Selector::inNamespace($root), ...$detection))
             ->should()
             ->beNamed(self::buildNestedSegmentPattern($root, $targetSegment), regex: true)
-            ->because(sprintf('%s must reside in a %s namespace.', $noun, $targetSegment))
+            ->because(sprintf('%s must reside in …\%s\*.', $noun, $targetSegment))
         ;
+    }
+
+    /**
+     * @param non-empty-string $root
+     * @param non-empty-list<SelectorInterface> $detection
+     * @param non-empty-string $targetSegment
+     * @param non-empty-string $noun
+     */
+    private static function buildRolePlacementRule(string $root, array $detection, string $targetSegment, string $noun): BuildStep
+    {
+        return PHPat::rule()
+            ->classes(Selector::AllOf(Selector::inNamespace($root), ...$detection))
+            ->should()
+            ->beNamed(sprintf(
+                '/^%s\\\(?:[^\\\]+\\\)*%s\\\.+$/',
+                Str::quoteRegex($root),
+                Str::quoteRegex($targetSegment),
+            ), regex: true)
+            ->because(sprintf('%s must reside in %s\…\%s\*.', $noun, $root, $targetSegment))
+        ;
+    }
+
+    /**
+     * @param non-empty-string $root
+     * @param non-empty-string $roleSegment
+     */
+    private static function selectInRoleNamespace(string $root, string $roleSegment): SelectorInterface
+    {
+        return Selector::inNamespace(sprintf(
+            '/^%s\\\(?:[^\\\]+\\\)*%s(?:\\\|$)/',
+            Str::quoteRegex($root),
+            Str::quoteRegex($roleSegment),
+        ), regex: true);
     }
 
     /**
@@ -138,7 +193,7 @@ trait ArchitectureRuleTrait
     private static function buildMustExtendRule(SelectorInterface $selector, string $baseClass, string $because): BuildStep
     {
         return PHPat::rule()
-            ->classes($selector)
+            ->classes(self::selectClasses($selector))
             ->should()
             ->extend()
             ->classes(Selector::classname($baseClass))
@@ -153,7 +208,7 @@ trait ArchitectureRuleTrait
     private static function buildMustImplementRule(SelectorInterface $selector, string $interface, string $because): BuildStep
     {
         return PHPat::rule()
-            ->classes($selector)
+            ->classes(self::selectClasses($selector))
             ->should()
             ->implement()
             ->classes(Selector::classname($interface))
@@ -162,30 +217,33 @@ trait ArchitectureRuleTrait
     }
 
     /**
-     * @param non-empty-string $sourceNamespace
-     * @param non-empty-string $forbiddenNamespace
+     * @param non-empty-string|SelectorInterface $source
+     * @param non-empty-string|SelectorInterface $forbidden
      * @param non-empty-string $because
      */
-    private static function buildNamespaceIsolationRule(string $sourceNamespace, string $forbiddenNamespace, string $because): BuildStep
-    {
+    private static function buildNamespaceIsolationRule(
+        string|SelectorInterface $source,
+        string|SelectorInterface $forbidden,
+        string $because,
+    ): BuildStep {
         return PHPat::rule()
-            ->classes(Selector::inNamespace($sourceNamespace))
+            ->classes(self::selectNamespace($source))
             ->shouldNot()
             ->dependOn()
-            ->classes(Selector::inNamespace($forbiddenNamespace))
+            ->classes(self::selectNamespace($forbidden))
             ->because($because)
         ;
     }
 
     /**
-     * @param non-empty-string $sourceNamespace
+     * @param non-empty-string|SelectorInterface $source
      * @param non-empty-string $forbiddenClass
      * @param non-empty-string $because
      */
-    private static function buildClassIsolationRule(string $sourceNamespace, string $forbiddenClass, string $because): BuildStep
+    private static function buildClassIsolationRule(string|SelectorInterface $source, string $forbiddenClass, string $because): BuildStep
     {
         return PHPat::rule()
-            ->classes(Selector::inNamespace($sourceNamespace))
+            ->classes(self::selectNamespace($source))
             ->shouldNot()
             ->dependOn()
             ->classes(Selector::classname($forbiddenClass))

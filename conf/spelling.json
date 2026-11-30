@@ -4,10 +4,8 @@
       "PHPStan\\Analyser\\Error",
       "PHPStan\\Analyser\\Scope"
     ],
-    "conf/ai/mate/INSTRUCTIONS.md": [
-      "phpstan-analyse"
-    ],
     "docs/spelling.md": [
+      "\"colour\"",
       "'analyse'",
       "analyse?:",
       "`analyse`",
@@ -25,6 +23,9 @@
       "{analyse,",
       "analyse?:"
     ],
+    "tests/php/PhpStan/Rule/ArchitectureRulesTest.php": [
+      "->analyse("
+    ],
     "tests/php/PhpStan/Rule/FencedCodeRuleTest.php": [
       "->analyse("
     ],
@@ -39,8 +40,11 @@
       "\"analyse",
       "phpstan-analyse",
       "'behaviour'",
+      "'catalogue'",
+      "'metre'",
       "'normalises'",
-      "\"colour\\n\":160"
+      "'labelled'",
+      "\"colour\\n\":170"
     ]
   }
 }

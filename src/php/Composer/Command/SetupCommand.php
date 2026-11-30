@@ -7,6 +7,7 @@ namespace Brnshkr\Config\Composer\Command;
 use Brnshkr\Config\Composer\ComposerJsonManipulator;
 use Brnshkr\Config\Composer\Installer;
 use Brnshkr\Config\ComposerJson;
+use Brnshkr\Config\File;
 use Brnshkr\Config\Module;
 use Brnshkr\Config\Package;
 use Brnshkr\Config\Str;
@@ -17,8 +18,6 @@ use Override;
 use RuntimeException;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputOption;
-use Symfony\Component\Filesystem\Exception\IOException;
-use Symfony\Component\Filesystem\Filesystem;
 
 use function array_filter;
 use function array_first;
@@ -26,14 +25,11 @@ use function array_map;
 use function array_merge;
 use function array_values;
 use function count;
-use function file_get_contents;
 use function in_array;
-use function is_file;
-use function is_readable;
 use function sprintf;
 
 /**
- * @internal Brnshkr\Config\Composer
+ * @internal
  */
 final class SetupCommand extends AbstractCommand
 {
@@ -41,8 +37,6 @@ final class SetupCommand extends AbstractCommand
     private const string ANSWER_NONE = 'none';
 
     private Installer $installer;
-
-    private Filesystem $filesystem;
 
     private ComposerJson $projectComposerJson;
 
@@ -64,7 +58,6 @@ final class SetupCommand extends AbstractCommand
     #[Override]
     protected function wrappedInitialize(): void
     {
-        $this->filesystem          = new Filesystem();
         $this->projectComposerJson = ComposerJson::forProjectUsingThisLibrary();
 
         $this->installer = new Installer(
@@ -132,8 +125,8 @@ final class SetupCommand extends AbstractCommand
             }
         }
 
-        $composerJsonFileContent = $this->getFileContent($this->projectComposerJson->path);
-        $lockFileContent         = $this->getFileContent($this->projectComposerJson->lockFilePath);
+        $composerJsonFileContent = File::read($this->projectComposerJson->path);
+        $lockFileContent         = File::read($this->projectComposerJson->lockFilePath);
 
         $packagesToInstall = array_merge(...array_map(
             $this->getPackagesToInstall(...),
@@ -175,11 +168,11 @@ final class SetupCommand extends AbstractCommand
                 ));
             }
 
-            if ($composerJsonFileContent !== null) {
+            if ($composerJsonFileContent !== null && $composerJsonFileContent !== '') {
                 $this->revertFileContent($this->projectComposerJson->path, $composerJsonFileContent);
             }
 
-            if ($lockFileContent !== null) {
+            if ($lockFileContent !== null && $lockFileContent !== '') {
                 $this->revertFileContent($this->projectComposerJson->lockFilePath, $lockFileContent);
             }
 
@@ -330,24 +323,8 @@ final class SetupCommand extends AbstractCommand
 
     /**
      * @param non-empty-string $path
-     *
-     * @return ?non-empty-string
-     *
-     * @throws RuntimeException
-     */
-    private function getFileContent(string $path): ?string
-    {
-        return (is_file($path) && is_readable($path))
-            // @phpstan-ignore symplify.forbiddenFuncCall (Avoid using Filesystem::readFile since this method is newer and does no necessarily exist in the version bundled with composer)
-            ? (file_get_contents($path) ?: null)
-            : null;
-    }
-
-    /**
-     * @param non-empty-string $path
      * @param non-empty-string $content
      *
-     * @throws IOException
      * @throws RuntimeException
      */
     private function revertFileContent(string $path, string $content): void
@@ -357,7 +334,11 @@ final class SetupCommand extends AbstractCommand
             $path,
         ));
 
-        $this->filesystem->dumpFile($path, $content);
+        try {
+            File::write($path, $content);
+        } catch (RuntimeException $runtimeException) {
+            $this->console->writeWarning($runtimeException->getMessage());
+        }
     }
 
     /**

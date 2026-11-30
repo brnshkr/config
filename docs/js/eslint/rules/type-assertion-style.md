@@ -1,4 +1,4 @@
-# `brnshkr/type-assertion-style` [🔍](../../../../src/js/eslint/configs/builtin/type-assertion-style.ts 'Go to source')
+# 🟣 `brnshkr/type-assertion-style` [🔍](../../../../src/js/eslint/configs/builtin/type-assertion-style.ts 'Go to source')
 
 An operand that begins with a keyword must be parenthesized,
 and every other operand must sit against the closing angle bracket with no space,
@@ -26,9 +26,9 @@ A double assertion is reported on the inner one, which is the assertion holding 
 
 ## Governed operands
 
-The keywords are `await`, `typeof`, `void`, `delete`, `new`, `this`, `super`, `function`, `class` and `async function`.
+The keywords are `await`, `typeof`, `void`, `delete`, `new`, `this`, `super`, `function`, `class`, and `async function`.
 `new.target` is excluded, because it is a property access that `keyword-spacing` does not report.
-Calls, members, literals, `import()` and punctuation unaries such as `!value` are excluded for the same reason.
+Calls, members, literals, `import()`, and punctuation unaries such as `!value` are excluded for the same reason.
 
 `<Type>` binds tighter than every operator and takes only the unary expression to its right,
 so an identifier operand is left alone — all three forms below are valid, and each casts a different expression.
@@ -49,7 +49,7 @@ const total = <Total>(price + tax);
 `as` binds loosely, so `await load() as Config` already parses as `(await load()) as Config`
 and the parentheses carry shape alone.
 The rule applies them anyway, so the same form holds where a project sets
-[`ts/consistent-type-assertions`](https://typescript-eslint.io/rules/consistent-type-assertions/) to `as`.
+[`ts/consistent-type-assertions`](https://typescript-eslint.io/rules/consistent-type-assertions) to `as`.
 Spacing is not checked there, since `as` is separated by its own keyword spacing.
 
 ```ts
@@ -76,10 +76,13 @@ import { getConfig } from '@brnshkr/config/eslint';
 
 export default getConfig({
   rules: {
-    'brnshkr/type-assertion-style': ['error', {
-      parentheses: 'never',
-      spacing: 'always',
-    }],
+    'brnshkr/type-assertion-style': [
+      'error',
+      {
+        parentheses: 'never',
+        spacing: 'always',
+      },
+    ],
   },
 });
 ```

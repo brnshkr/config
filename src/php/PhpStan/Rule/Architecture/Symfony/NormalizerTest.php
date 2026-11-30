@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Brnshkr\Config\PhpStan\Rule\Architecture\Symfony;
 
 use Brnshkr\Config\PhpStan\Rule\Trait\ArchitectureRuleTrait;
-use PHPat\Selector\Selector;
 use PHPat\Test\Attributes\TestRule;
 use PHPat\Test\Builder\BuildStep;
 use Symfony\Component\Serializer\Normalizer\NormalizerInterface;
@@ -13,7 +12,7 @@ use Symfony\Component\Serializer\Normalizer\NormalizerInterface;
 /**
  * Enforce Symfony Serializer normalizer placement and contract.
  *
- * Classes named `*Normalizer` must live under `<root>\Serializer`, and every class in that
+ * Classes named `*Normalizer` must live in a `Serializer` namespace below `<root>`, and every class in that
  * folder must implement `Symfony\Component\Serializer\Normalizer\NormalizerInterface`.
  *
  * @api
@@ -24,7 +23,7 @@ use Symfony\Component\Serializer\Normalizer\NormalizerInterface;
  * ```php
  * use Brnshkr\Config\PhpStan;
  *
- * PhpStan::configurePhpAtTest(NormalizerTest::class, ['root' => 'Acme']);
+ * PhpStan::configurePhpAtTest(NormalizerTest::class, ['roots' => ['Acme']]);
  * ```
  */
 final readonly class NormalizerTest
@@ -49,7 +48,7 @@ final readonly class NormalizerTest
     public function getRules(): iterable
     {
         foreach ($this->roots as $root) {
-            yield self::buildPlacementRule(
+            yield self::buildRolePlacementRule(
                 $root,
                 [self::selectByClassnameSuffix('Normalizer')],
                 'Serializer',
@@ -57,7 +56,7 @@ final readonly class NormalizerTest
             );
 
             yield self::buildMustImplementRule(
-                Selector::inNamespace($root . '\Serializer'),
+                self::selectInRoleNamespace($root, 'Serializer'),
                 NormalizerInterface::class,
                 'Serializer classes must implement Symfony\Component\Serializer\Normalizer\NormalizerInterface.',
             );

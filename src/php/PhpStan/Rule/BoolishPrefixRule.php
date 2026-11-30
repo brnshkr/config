@@ -94,7 +94,8 @@ final readonly class BoolishPrefixRule implements Rule
 
     /**
      * Prefixes a `bool`-returning method or function may start with.
-     * The method-reserved set plus the `do` directive, which commands may also use on non-bool returns.
+     * The method-reserved set plus the `do` directive and the `on` handler prefix,
+     * which may also go on non-bool returns.
      *
      * @internal
      *
@@ -103,6 +104,7 @@ final readonly class BoolishPrefixRule implements Rule
     public const array PREDICATE_PREFIXES = [
         ...self::RESERVED_METHOD_PREFIXES,
         ...self::DIRECTIVE_PREFIXES,
+        ...self::HANDLER_PREFIXES,
     ];
 
     /**
@@ -204,6 +206,16 @@ final readonly class BoolishPrefixRule implements Rule
      */
     private const array DIRECTIVE_PREFIXES = [
         'do',
+    ];
+
+    /**
+     * Event-handler names — forward-allowed on a `bool` return, never reserved,
+     * since a handler such as `onSubmit` may return anything.
+     *
+     * @phpstan-var non-empty-list<non-empty-string>
+     */
+    private const array HANDLER_PREFIXES = [
+        'on',
     ];
 
     private const string TYPE_BOOL      = 'bool';

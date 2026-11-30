@@ -1,4 +1,4 @@
-# semgrep [🔍](../conf/semgrep.dist.yaml 'Go to source')
+# 🛡️ semgrep [🔍](../conf/semgrep.dist.yaml 'Go to source')
 
 `./conf/semgrep.dist.yaml` is the @brnshkr semgrep configuration, ready to copy into a project.
 Its `rules` are the project's own, run beside rulesets from the Semgrep registry.
@@ -13,8 +13,9 @@ rules: []
 ```
 
 `semgrep scan --config p/default --config ./conf/semgrep.dist.yaml` reads it beside one registry ruleset.
-The shared Makefile picks the rulesets that fit the manifests, the installed packages and the tracked files,
-and caches each one in `./.cache/semgrep/` for `SEMGREP_MAX_AGE` days. `make configs tools` writes the copy.
+The shared Makefile picks the rulesets that fit the manifests, the installed packages,
+and the files Git does not ignore, and caches each one in `./.cache/semgrep.cache/` for `SEMGREP_MAX_AGE` days.
+`make configs tools` writes the copy.
 
 ## Customizing
 

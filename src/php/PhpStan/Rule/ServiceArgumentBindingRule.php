@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Brnshkr\Config\PhpStan\Rule;
 
+use Brnshkr\Config\PhpStan\Reflection;
 use Brnshkr\Config\PhpStan\Rule\Trait\RuleTrait;
 use Brnshkr\Config\Str;
 use Brnshkr\Config\Tests\PhpStan\Rule\ServiceArgumentBindingRuleTest;
@@ -45,7 +46,7 @@ use function sprintf;
  * and nothing checks it: rename the parameter and the definition still says the old name.
  * The container is the first to object, at compile time, in whichever application installs the package.
  *
- * `->args()`, `->bind()` and `->call()` bind by name as well.
+ * `->args()`, `->bind()`, and `->call()` bind by name as well.
  * A `->call()` binds to the method it names, and a `->factory()` or `->constructor()`
  * replaces the constructor with the callable it names.
  *
@@ -115,7 +116,7 @@ final readonly class ServiceArgumentBindingRule implements Rule
         $errors = [];
 
         foreach ($calls as $call) {
-            foreach ($call->getArgs() as $argument) {
+            foreach (Reflection::getArguments($call) as $argument) {
                 $errors = [
                     ...$errors,
                     ...$this->processChain($argument->value, $scope),
@@ -173,7 +174,9 @@ final readonly class ServiceArgumentBindingRule implements Rule
             }
 
             if (self::isNamed($call, self::METHOD_SET)) {
-                return $this->readClassArgument(array_values($call->getArgs()), $scope);
+                $classArgument = Reflection::getArgument($call, 1, 'class') ?? Reflection::getArgument($call, 0, 'id');
+
+                return $this->readClassName($classArgument?->value, $scope);
             }
         }
 
@@ -182,7 +185,7 @@ final readonly class ServiceArgumentBindingRule implements Rule
         return $root instanceof FuncCall
             && $root->name instanceof Name
             && $scope->resolveName($root->name) === self::INLINE_SERVICE_FUNCTION
-            ? $this->readClassArgument(array_values($root->getArgs()), $scope)
+            ? $this->readClassName(Reflection::getArgument($root, 0, 'class')?->value, $scope)
             : null;
     }
 
@@ -198,8 +201,8 @@ final readonly class ServiceArgumentBindingRule implements Rule
     private function resolveFactory(array $calls, string $definedClass, Scope $scope): array|false|null
     {
         foreach ($calls as $call) {
-            $arguments = array_values($call->getArgs());
-            $callable  = $arguments === [] ? null : $arguments[0]->value;
+            $arguments = Reflection::getArguments($call);
+            $callable  = $arguments[0]->value ?? null;
 
             if (self::isNamed($call, self::METHOD_CONSTRUCTOR)) {
                 return $callable instanceof String_ ? self::toCallable($definedClass, $callable->value) : false;
@@ -277,14 +280,14 @@ final readonly class ServiceArgumentBindingRule implements Rule
             return [];
         }
 
-        $arguments = array_values($methodCall->getArgs());
+        $arguments = Reflection::getArguments($methodCall);
 
         if ($arguments === []) {
             return [];
         }
 
         if (self::isNamed($methodCall, self::METHOD_CALL)) {
-            $method = $arguments[0]->value;
+            $method = $arguments[0]->value ?? null;
 
             return $method instanceof String_ && $method->value !== ''
                 ? $this->reportUnknownNames($target[0], $method->value, self::readArrayKeys($arguments, 1))
@@ -377,7 +380,7 @@ final readonly class ServiceArgumentBindingRule implements Rule
     }
 
     /**
-     * @param list<Arg> $arguments
+     * @param array<array-key, Arg> $arguments
      *
      * @return list<array{
      *     name: non-empty-string,
@@ -386,7 +389,7 @@ final readonly class ServiceArgumentBindingRule implements Rule
      */
     private static function readLiteralName(array $arguments): array
     {
-        $value = $arguments === [] ? null : $arguments[0]->value;
+        $value = $arguments[0]->value ?? null;
 
         if (!$value instanceof String_) {
             return [];
@@ -403,7 +406,7 @@ final readonly class ServiceArgumentBindingRule implements Rule
     }
 
     /**
-     * @param list<Arg> $arguments
+     * @param array<array-key, Arg> $arguments
      *
      * @return list<array{
      *     name: non-empty-string,
@@ -474,29 +477,14 @@ final readonly class ServiceArgumentBindingRule implements Rule
     }
 
     /**
-     * @param list<Arg> $arguments
-     *
-     * @return ?class-string
-     */
-    private function readClassArgument(array $arguments, Scope $scope): ?string
-    {
-        foreach ($arguments as $argument) {
-            $className = $this->readClassName($argument->value, $scope);
-
-            if ($className !== null) {
-                return $className;
-            }
-        }
-
-        return null;
-    }
-
-    /**
      * @return ?class-string
      */
     private function readClassName(?Expr $expr, Scope $scope): ?string
     {
-        if (!$expr instanceof ClassConstFetch || !$expr->class instanceof Name) {
+        if (!$expr instanceof ClassConstFetch
+            || !$expr->class instanceof Name
+            || !$expr->name instanceof Identifier
+            || $expr->name->toLowerString() !== 'class') {
             return null;
         }
 

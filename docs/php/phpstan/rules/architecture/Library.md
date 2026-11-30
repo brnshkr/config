@@ -1,4 +1,4 @@
-# Invariants, libraries and packages
+# 📐 Invariants, libraries, and packages [🔍](../../../../../src/php/PhpStan/Rule/Architecture/Architecture.php 'Go to source')
 
 ## `Architecture::baseline()`
 
@@ -36,7 +36,7 @@ only through `autoload.files` is not covered at all: its functions are global, a
 
 ## `Architecture::kindPlacement()`
 
-Opt-in: enums, interfaces and traits each sit in a namespace named for their kind, at any depth.
+Opt-in: enums, interfaces, and traits each sit in a namespace named for their kind, at any depth.
 It carries no baseline, so add it beside another preset.
 
 ```php
@@ -74,7 +74,7 @@ Each parameter is optional; omitting one drops its rule.
 
 ## Package variants of the framework presets
 
-`symfonyBundle()`, `laravelPackage()` and `tempestPackage()` are the framework presets for code that ships
+`symfonyBundle()`, `laravelPackage()`, and `tempestPackage()` are the framework presets for code that ships
 to somebody else's application. They carry the baseline, the framework's placement rules,
 and one more: a package may not depend on the namespace of the application installing it.
 

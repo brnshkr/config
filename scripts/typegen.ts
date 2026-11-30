@@ -29,7 +29,7 @@ const generateEsLintTypes = async (): Promise<void> => {
         },
       },
     },
-    ...await getConfig().toConfigs(),
+    ...(await getConfig().toConfigs()),
   ];
 
   const configNames = allConfigs.map(({ name }) => name).filter(Boolean);
@@ -53,6 +53,7 @@ const omitEntry = (
 ): [string, JsonValue][] => objectEntries(object).filter(([entryKey]) => entryKey !== key);
 
 const readSchema = async (path: string): Promise<JSONSchema> => {
+  // eslint-disable-next-line ts/no-unsafe-type-assertion -- The file is a JSON schema
   const schema = <JSONSchema>(await file(path).json());
 
   return objectFromEntries(objectEntries(schema).filter(([key]) => key !== '$id' && key !== 'title'));
@@ -64,6 +65,7 @@ const prepareSchema = (node: JsonValue): JSONSchema => {
   }
 
   if (typeof node !== 'object' || !node) {
+    // eslint-disable-next-line ts/no-unsafe-type-assertion -- Schema nodes can be scalars here
     return <JSONSchema><unknown>node;
   }
 
@@ -75,15 +77,20 @@ const prepareSchema = (node: JsonValue): JSONSchema => {
     };
   }
 
-  // NOTICE: a minimum item count compiles to a tuple, which no config section can be merged into
   const prepared: JsonRecord = objectFromEntries(
-    entries.filter(([key]) => key !== 'minItems').map(([key, value]) => [key, prepareSchema(value)]),
+    entries.filter(([key]) => key !== 'minItems').map(([key, value]) => [
+      key,
+      prepareSchema(value),
+    ]),
   );
 
   if (prepared['pattern'] === 'merge|replace') {
     return objectFromEntries([
       ...omitEntry(prepared, 'pattern'),
-      ['enum', [...COMBINE_STRATEGIES]],
+      [
+        'enum',
+        COMBINE_STRATEGIES,
+      ],
     ]);
   }
 
@@ -92,7 +99,10 @@ const prepareSchema = (node: JsonValue): JSONSchema => {
   if (Array.isArray(required)) {
     return objectFromEntries([
       ...omitEntry(prepared, 'required'),
-      ['required', required.filter((name) => name !== 'combine')],
+      [
+        'required',
+        required.filter((name) => name !== 'combine'),
+      ],
     ]);
   }
 

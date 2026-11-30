@@ -78,7 +78,9 @@ const warnMissingPackages = (
       moduleInfo.name
     }". Please install ${joinAsQuotedList(
       [...packages],
-      type === 'requiredAny' ? 'disjunction' : 'conjunction',
+      type === 'requiredAny'
+        ? 'disjunction'
+        : 'conjunction',
     )} or disable the ${
       moduleInfo.name
     } module in the config.`,
@@ -138,7 +140,9 @@ const collectPackagesAsynchronously = async (
       break;
     }
 
-    collectedPackages.push(resolvedPackage === false ? undefined : resolvedPackage);
+    collectedPackages.push(resolvedPackage === false
+      ? undefined
+      : resolvedPackage);
   }
 
   return collectedPackages;
@@ -162,12 +166,15 @@ const collectPackagesSynchronously = (
       break;
     }
 
-    collectedPackages.push(resolvedPackage === false ? undefined : resolvedPackage);
+    collectedPackages.push(resolvedPackage === false
+      ? undefined
+      : resolvedPackage);
   }
 
   return collectedPackages;
 };
 
+/* eslint-disable ts/no-unsafe-type-assertion -- Resolved packages are typed per package here */
 export const resolvePackagesSharedAsynchronously = async <
   TModuleInfo extends ModuleInfo,
   TType extends Maybe<keyof TModuleInfo['packages']> = undefined,
@@ -242,6 +249,7 @@ export const resolvePackagesSharedSynchronously = <
     ? objectFromEntries(resolvedPackages)
     : (resolvedPackages.get(<PackageType>type) ?? []));
 };
+/* eslint-enable ts/no-unsafe-type-assertion */
 
 export const doAllPackagesExist = (
   packages: readonly Package[],
@@ -266,7 +274,9 @@ export const isModuleEnabledByDefault = (moduleInfo: ModuleInfo): boolean => {
     }
 
     if (currentPackages && currentPackages.length > 0) {
-      isEnabled = (currentType === 'requiredAll' ? doAllPackagesExist : doesAnyPackageExist)(currentPackages);
+      isEnabled = (currentType === 'requiredAll'
+        ? doAllPackagesExist
+        : doesAnyPackageExist)(currentPackages);
     }
 
     if (isEnabled) {

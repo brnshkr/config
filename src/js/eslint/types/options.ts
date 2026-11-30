@@ -9,7 +9,40 @@ import type { Config, TsEslintParserOptions } from '#eslint/types/config.ts';
 import type { CssDialect } from '#shared/utils/dialect.ts';
 import type { packageOrganization } from '#shared/utils/package-json.ts';
 
-export type TailwindOptions = Settings;
+export interface TwigFunctionMatcher {
+  /**
+   * What holds the classes: string arguments, object keys or object values.
+   */
+  type: 'objectKeys' | 'objectValues' | 'strings';
+
+  /**
+   * The key to read, a regular expression over its dotted path, e.g. `^class$` or `^variants\.size\.`.
+   */
+  path?: string;
+}
+
+export interface TwigFunction {
+  /**
+   * The function name, e.g. `attributes.defaults`.
+   */
+  name: string;
+
+  /**
+   * Where its arguments hold classes.
+   *
+   * @see https://github.com/schoero/eslint-plugin-better-tailwindcss/blob/main/docs/configuration/advanced.md#callee
+   */
+  match: readonly TwigFunctionMatcher[];
+}
+
+export interface TailwindOptions extends Settings {
+  /**
+   * Additional Twig functions to check classes in, e.g. project specific helpers.
+   *
+   * @default []
+   */
+  twigFunctions: readonly TwigFunction[];
+}
 
 /* eslint-disable brnshkr/boolish-prefix -- Public option keys mirror the upstream names they configure, so they carry no boolish prefix */
 export interface CssOptions {
@@ -49,14 +82,14 @@ export interface NodeOptions {
 
 export interface MarkdownOptions {
   /**
-   * The language to use for parsing markdown files.
+   * The language to use for parsing Markdown files.
    *
-   * @default 'markdown/commonmark'
+   * @default 'markdown/gfm'
    */
   language: `markdown/${'commonmark' | 'gfm'}`;
 
   /**
-   * Enables parsing of frontmatter in markdown files.
+   * Enables parsing of frontmatter in Markdown files.
    *
    * @default false
    */
@@ -69,7 +102,7 @@ export interface IgnoresAndFiles {
    *
    * @default []
    */
-  files?: Linter.Config['files'];
+  files?: NonNullable<Linter.Config['files']>;
 
   /**
    * An array of glob patterns indicating files to exclude from the linting process.
@@ -77,7 +110,7 @@ export interface IgnoresAndFiles {
    * @default []
    */
   // eslint-disable-next-line brnshkr/boolish-prefix -- Mirrors ESLint's own `ignores` config key
-  ignores?: Linter.Config['ignores'];
+  ignores?: NonNullable<Linter.Config['ignores']>;
 }
 
 export interface TypeAwareOptions extends IgnoresAndFiles {
@@ -109,8 +142,7 @@ export interface TypescriptOptions extends IgnoresAndFiles {
    *
    * By default the path `./tsconfig.json` is assumed for the TypeScript configuration file.
    * If it exists, type aware rules will be enabled.
-   * Optionally, you can provide a custom path or even further customize
-   * the type aware options by passing an object.
+   * Optionally, you can provide a custom path or even further customize the type aware options by passing an object.
    *
    * @default `Enabled when the the configured tsconfig.json file exists`
    *

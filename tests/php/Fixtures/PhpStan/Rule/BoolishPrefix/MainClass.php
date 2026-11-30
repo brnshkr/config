@@ -74,6 +74,11 @@ final class BoolishPrefixFixtureClass
         return true;
     }
 
+    public function onSubmit(): bool
+    {
+        return true;
+    }
+
     public function asBoolean(): bool
     {
         return true;

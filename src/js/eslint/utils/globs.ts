@@ -32,9 +32,11 @@ export const GLOB_HANDLEBARS = '**/*.{handlebars,hbs}';
 export const GLOB_NUNJUCKS = '**/*.{njk,nunjucks}';
 export const GLOB_PHP_HTML_BLOCKS = '**/*.php/*.html';
 export const GLOB_PHP_REGEXP_BLOCKS = '**/*.php/*.regexp';
+export const GLOB_TWIG_CLASS_BLOCKS = '**/*.twig/*.classes.js';
 export const GLOB_MD_CODE_BLOCKS = `${GLOB_MD}/**`;
 export const GLOB_EXAMPLES = String.raw`**/*.md/\*.[jt]s?(x)`;
 export const GLOB_STYLELINT_CONFIG = '**/?(.)stylelint*.?(c|m)[jt]s';
+export const GLOB_MAIL_DIRECTORIES = '**/{email,emails,mail,mails}';
 
 export const GLOB_JSDOC_EXPRESSION_FILES = <const>[
   String.raw`**/*.jsdoc-defaults.md/\*.js`,
@@ -90,7 +92,9 @@ export const GLOB_TEST_FILES = <const>[
 ] satisfies string[];
 
 export const getHtmlScriptFileGlobs = (): string[] => (
-  (isModuleEnabled(MODULES.html) && doAllPackagesExist([PACKAGES.ESLINT_PLUGIN_HTML])) ? [...GLOB_HTML_FILES] : []
+  (isModuleEnabled(MODULES.html) && doAllPackagesExist([PACKAGES.ESLINT_PLUGIN_HTML]))
+    ? [...GLOB_HTML_FILES]
+    : []
 );
 
 export const getScriptFileGlobs = (): string[] => [

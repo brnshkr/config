@@ -15,7 +15,9 @@ use Brnshkr\Config\PhpStan;
 use Brnshkr\Config\PhpStan\ProjectKernel;
 use Brnshkr\Config\PhpStan\Rule\Architecture\Modular\ModuleIsolatedTest;
 use Brnshkr\Config\PhpStan\Rule\BoolishPrefixRule;
+use Brnshkr\Config\PhpStan\Rule\DevFunctionUsageRule;
 use Brnshkr\Config\PhpStan\Rule\InternalUsageRule;
+use Brnshkr\Config\PhpStan\Rule\SuperglobalUsageRule;
 use Brnshkr\Config\PhpStan\Rule\Trait\RuleTrait;
 use Brnshkr\Config\PhpStan\ThrowTypeExtension\FileFinderThrowTypeExtension;
 use Brnshkr\Config\ProjectDirectory;
@@ -30,7 +32,9 @@ use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use Symfony\Component\Finder\Finder;
 use Symplify\PHPStanRules\Rules\ForbiddenSwitchRule;
+use Symplify\PHPStanRules\Rules\Symfony\ConfigClosure\NoServiceSameNameSetClassRule;
 
+use function array_column;
 use function array_filter;
 use function array_values;
 use function chdir;
@@ -214,18 +218,55 @@ final class PhpStanTest extends TestCase
 
     public function testReplacingARuleLeavesOneRegistrationUnderTheNewArguments(): void
     {
-        $services = PhpStan::getBuilder()
+        $config = PhpStan::getBuilder()
             ->replaceRule(InternalUsageRule::class, ['allowedCallers' => ['Acme\Tests']])
-            ->build()['services']
+            ->build()
         ;
 
         $registrations = array_values(array_filter(
-            $services,
+            $config['services'],
             static fn (array $service): bool => $service['class'] === InternalUsageRule::class,
         ));
 
         self::assertCount(1, $registrations);
         self::assertSame(['allowedCallers' => ['Acme\Tests']], $registrations[0]['arguments'] ?? null);
+        self::assertArrayNotHasKey('conditionalTags', $config);
+    }
+
+    public function testARemovedRuleIsSwitchedOffWhereAnExtensionTagsIt(): void
+    {
+        $config = PhpStan::getBuilder()
+            ->removeRules([NoServiceSameNameSetClassRule::class, ForbiddenSwitchRule::class])
+            ->build()
+        ;
+
+        self::assertSame(
+            [
+                NoServiceSameNameSetClassRule::class => ['phpstan.rules.rule' => false],
+                ForbiddenSwitchRule::class           => ['phpstan.rules.rule' => false],
+            ],
+            $config['conditionalTags'] ?? null,
+        );
+        self::assertNotContains(ForbiddenSwitchRule::class, [...$config['rules'], ...array_column($config['services'], 'class')]);
+    }
+
+    public function testARemovedRuleIsSwitchedOffWhereALaterIncludeTagsIt(): void
+    {
+        $fixtureDirectory = __DIR__ . '/Fixtures/PhpStan/ConditionalTags';
+
+        $config = PhpStan::getBuilder()
+            ->removeRules([DevFunctionUsageRule::class, SuperglobalUsageRule::class])
+            ->addIncludes([$fixtureDirectory . '/extension.neon', $fixtureDirectory . '/rules.php'])
+            ->build()
+        ;
+
+        self::assertSame(
+            [
+                DevFunctionUsageRule::class => ['phpstan.rules.rule' => false],
+                SuperglobalUsageRule::class => ['phpstan.rules.rule' => false],
+            ],
+            $config['conditionalTags'] ?? null,
+        );
     }
 
     public function testAnIncludeCanBeRemoved(): void
@@ -391,6 +432,26 @@ final class PhpStanTest extends TestCase
         self::assertSame(FileFinder::MARKDOWN_EXTENSIONS, $parameters['fileExtensions'] ?? null);
         self::assertArrayNotHasKey('excludePaths', $parameters);
         self::assertArrayNotHasKey('excludePaths', $absoluteParameters);
+    }
+
+    public function testALinkedDirectoryBelowAnAnalyzedPathIsExcluded(): void
+    {
+        $projectDirectory  = __DIR__ . '/Fixtures/PhpStan/LinkedDirectory';
+        $previousDirectory = getcwd() ?: '.';
+
+        chdir($projectDirectory);
+
+        try {
+            $parameters          = PhpStan::getConfig()['parameters'];
+            $followingParameters = PhpStan::getConfig(new Finder()->in('.')->followLinks())['parameters'];
+        } finally {
+            chdir($previousDirectory);
+        }
+
+        self::assertSame([$projectDirectory . '/public'], $parameters['paths'] ?? null);
+        self::assertSame(['analyseAndScan' => [$projectDirectory . '/public/bundles']], $parameters['excludePaths'] ?? null);
+        self::assertSame([$projectDirectory . '/public'], $followingParameters['paths'] ?? null);
+        self::assertArrayNotHasKey('excludePaths', $followingParameters);
     }
 
     public function testPathsAreAddedAndRemovedWithoutTouchingTheRest(): void

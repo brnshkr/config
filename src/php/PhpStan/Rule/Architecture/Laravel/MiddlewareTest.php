@@ -21,7 +21,7 @@ use PHPat\Test\Builder\BuildStep;
  * ```php
  * use Brnshkr\Config\PhpStan;
  *
- * PhpStan::configurePhpAtTest(MiddlewareTest::class, ['root' => 'Acme']);
+ * PhpStan::configurePhpAtTest(MiddlewareTest::class, ['roots' => ['Acme']]);
  * ```
  */
 final readonly class MiddlewareTest

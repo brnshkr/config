@@ -1,16 +1,12 @@
 # 🔤 Spelling
 
-Prose, docblocks and identifiers are written in American English across the organization,
+Prose, docblocks, and identifiers are written in American English across the organization,
 and this check reports every British spelling with the American form to replace it.
 The word list is shipped by **@brnshkr/config**, so a repository never carries a copy of it.
 
 ## Usage
 
-It runs as a test, on whichever stack a repository has.
-On PHP, name the shipped directory as a test suite;
-on JavaScript, import the shipped module from a test of your own.
-`make configs tools` writes the PHP one. The [Vitest builder](./js/vitest.md) collects the test itself,
-so the JavaScript file is only needed without it.
+The check runs as a test. On PHP, add the shipped directory as a test suite. `make configs tools` writes it.
 
 ```xml
 <!-- ./conf/phpunit.dist.xml -->
@@ -23,22 +19,29 @@ so the JavaScript file is only needed without it.
 </phpunit>
 ```
 
+On JavaScript, the [Vitest builder](./js/vitest.md) collects the test itself.
+Without it, import the test from a file of your own:
+
 ```ts
 // ./tests/spelling.test.ts
-export * from '@brnshkr/config/spelling/test';
+import '@brnshkr/config/spelling/test';
 ```
 
-Re-exporting is what reaches it: Vitest applies `exclude` after `include`, so naming the shipped file under
-`node_modules` collects nothing unless the repository drops that exclusion for every dependency. The module
-exports nothing — importing it registers the test — and the `export` form is what keeps
-`import/no-unassigned-import` satisfied.
+Naming the shipped file in `include` collects nothing, since Vitest excludes `node_modules` after `include`.
+The shipped ESLint config accepts this import without a binding.
+
+The [commitlint config](./js/commitlint.md) runs the same check over every commit message:
+
+```text
+✖   message must be in American English. British spellings: "colour", use "color" [brnshkr/spelling]
+```
 
 ## What is scanned
 
-Every tracked file the shipped defaults name, by extension or by file name
+Every file the shipped defaults name, by extension or by file name
 — see [`./conf/spelling/defaults.json`](../conf/spelling/defaults.json) for the exact set.
-The list comes from `git ls-files`, so anything gitignored is already out,
-and snapshots and test fixtures are excluded on top of that.
+The list comes from `git ls-files`, untracked files included, so anything gitignored is already out,
+and generated files, snapshots, and test fixtures are excluded on top of that.
 
 ## Customizing
 
@@ -50,12 +53,12 @@ so a repository adds to any of them and restates none. Every key is optional.
 | `fileExtensions` | the scanned file extensions |
 | `fileNames` | the scanned file names |
 | `ignorePatterns` | expressions matched against a path to skip it, bare or delimited as `/…/i` |
+| `allowlist` | words allowed in a path, keyed by that path or a glob |
 | `britishSpellings` | the spelling-to-correction map |
 | `britishStems` | the `-ise`/`-isation` stems |
 | `stemSuffixes` | the suffixes a stem takes |
-| `allowlist` | words allowed in a path, keyed by that path |
 
-Both stacks read a delimited pattern, so keep to the flags both engines know: `i`, `m`, `s` and `u`.
+Both stacks read a delimited pattern, so keep to the flags both engines know: `i`, `m`, `s`, and `u`.
 On JavaScript, a pattern added to `ignorePatterns` is rejected when it can backtrack super-linearly.
 That check needs `scslre` and `@eslint-community/regexpp` installed.
 
@@ -68,7 +71,8 @@ That check needs `scslre` and `@eslint-community/regexpp` installed.
 }
 ```
 
-A key is the exact path the literals are allowed in; `*` is every path.
+A key is the exact path the literals are allowed in, a glob like `src/**/*.php`, or `*` for every path.
+Commit messages read the literals under `*` and `.git/COMMIT_EDITMSG`.
 A literal matches case-insensitively and **covers** what it contains,
 so `phpstan-analyse` allows the `analyse` in it.
 Prefer the longest literal that still names the one place — the quoted form, the array key,

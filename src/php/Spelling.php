@@ -13,7 +13,6 @@ use function array_is_list;
 use function array_map;
 use function array_values;
 use function basename;
-use function file_get_contents;
 use function in_array;
 use function is_array;
 use function is_file;
@@ -21,6 +20,7 @@ use function is_readable;
 use function is_string;
 use function max;
 use function mb_substr;
+use function range;
 use function sprintf;
 use function usort;
 
@@ -48,7 +48,7 @@ final class Spelling
     private const string EVERY_PATH = '*';
 
     /**
-     * Scan a repository and return every finding, sorted by path, line and word.
+     * Scan a repository and return every finding, sorted by path, line, and word.
      *
      * @param non-empty-string $rootDirectory - repository root the scan runs against
      * @param ?string $configPath - config path relative to the root, the config directory's `spelling.json` when null
@@ -59,7 +59,7 @@ final class Spelling
      *     line: int,
      *     word: string,
      *     suggestion: string,
-     * }> every finding, sorted by path, line and word
+     * }> every finding, sorted by path, line, and word
      *
      * @throws JsonException when the settings file is not valid JSON
      * @throws RuntimeException when a setting is malformed
@@ -82,7 +82,7 @@ final class Spelling
         $findings  = [];
 
         foreach ($filePaths as $filePath) {
-            $fileContents = self::readFile($rootDirectory . '/' . $filePath);
+            $fileContents = File::read($rootDirectory . '/' . $filePath);
 
             if ($fileContents === null) {
                 continue;
@@ -141,12 +141,8 @@ final class Spelling
         array $patterns,
         array $allowlist,
     ): array {
-        $findings = [];
-
-        $allowedLiterals = [
-            ...$allowlist[self::EVERY_PATH] ?? [],
-            ...$allowlist[$filePath] ?? [],
-        ];
+        $findings        = [];
+        $allowedLiterals = self::getLiteralsAllowedIn($allowlist, $filePath);
 
         foreach (Str::split($fileContents, "\n") as $index => $line) {
             $lineNumber = $index + 1;
@@ -259,11 +255,10 @@ final class Spelling
      */
     private static function rejectCoveredLiterals(array $allowlist): void
     {
-        $literalsAllowedEverywhere = $allowlist[self::EVERY_PATH] ?? [];
-
         foreach ($allowlist as $allowedPath => $allowedLiterals) {
+            $broaderLiterals = self::getLiteralsAllowedIn($allowlist, (string) $allowedPath, (string) $allowedPath);
+
             foreach ($allowedLiterals as $index => $allowedLiteral) {
-                $broaderLiterals   = $allowedPath === self::EVERY_PATH ? [] : $literalsAllowedEverywhere;
                 $precedingLiterals = self::getPrecedingLiterals($allowedLiterals, $index);
 
                 foreach ([...$broaderLiterals, ...$precedingLiterals] as $coveringCandidate) {
@@ -278,6 +273,56 @@ final class Spelling
                 }
             }
         }
+    }
+
+    /**
+     * @param array<array-key, list<array{
+     *     text: string,
+     *     lineNumbers: ?list<int>,
+     * }>> $allowlist
+     *
+     * @return list<array{
+     *     text: string,
+     *     lineNumbers: ?list<int>,
+     * }>
+     */
+    private static function getLiteralsAllowedIn(array $allowlist, string $filePath, ?string $skippedPath = null): array
+    {
+        $literals = [];
+
+        foreach ($allowlist as $allowedPath => $allowedLiterals) {
+            if ((string) $allowedPath !== $skippedPath
+                && ((string) $allowedPath === self::EVERY_PATH || self::doesGlobMatch((string) $allowedPath, $filePath))) {
+                $literals = [...$literals, ...$allowedLiterals];
+            }
+        }
+
+        return $literals;
+    }
+
+    private static function doesGlobMatch(string $glob, string $filePath): bool
+    {
+        if (!Str::startsWith($glob, '*')) {
+            return $glob === ''
+                ? $filePath === ''
+                : (Str::slice($glob, 0, 1) === Str::slice($filePath, 0, 1)
+                    && self::doesGlobMatch(Str::slice($glob, 1), Str::slice($filePath, 1)));
+        }
+
+        $isCrossingDirectories = Str::startsWith($glob, '**');
+        $remainingGlob         = Str::slice($glob, Str::length($isCrossingDirectories ? '**' : '*'));
+
+        foreach (range(0, Str::length($filePath)) as $offset) {
+            if (!$isCrossingDirectories && Str::contains(Str::slice($filePath, 0, $offset), '/')) {
+                return false;
+            }
+
+            if (self::doesGlobMatch($remainingGlob, Str::slice($filePath, $offset))) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -521,7 +566,7 @@ final class Spelling
     private static function readSettings(string $settingsPath): array
     {
         $settings     = self::readShippedDefaults();
-        $fileContents = self::readFile($settingsPath);
+        $fileContents = File::read($settingsPath);
 
         if ($fileContents === null) {
             return $settings;
@@ -541,7 +586,13 @@ final class Spelling
         }
 
         if (!array_is_list($shippedSetting) || !array_is_list($declaredSetting)) {
-            return [...$shippedSetting, ...$declaredSetting];
+            $mergedSetting = $shippedSetting;
+
+            foreach ($declaredSetting as $settingKey => $declaredEntry) {
+                $mergedSetting[$settingKey] = self::mergeSetting($shippedSetting[$settingKey] ?? null, $declaredEntry);
+            }
+
+            return $mergedSetting;
         }
 
         $mergedSetting = $shippedSetting;
@@ -563,7 +614,7 @@ final class Spelling
      */
     private static function readShippedDefaults(): array
     {
-        $fileContents = self::readFile(__DIR__ . '/../../' . self::DEFAULTS_PATH);
+        $fileContents = File::read(__DIR__ . '/../../' . self::DEFAULTS_PATH);
 
         if ($fileContents === null) {
             throw new RuntimeException(sprintf(
@@ -574,17 +625,5 @@ final class Spelling
         }
 
         return Json::decode($fileContents);
-    }
-
-    private static function readFile(string $filePath): ?string
-    {
-        if (!is_file($filePath) || !is_readable($filePath)) {
-            return null;
-        }
-
-        // @phpstan-ignore symplify.forbiddenFuncCall (Avoid using symfony/filesystem here to keep package as lightweight as possible)
-        $fileContents = file_get_contents($filePath);
-
-        return $fileContents === false ? null : $fileContents;
     }
 }

@@ -6,7 +6,7 @@ namespace Brnshkr\Config\Tests\Make\Trait;
 
 use Brnshkr\Config\Json;
 use Brnshkr\Config\Str;
-use PHPUnit\Framework\Attributes\After;
+use Brnshkr\Config\Tests\Trait\TemporaryRootTrait;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use SebastianBergmann\Diff\Differ;
@@ -19,14 +19,10 @@ use function array_chunk;
 use function array_first;
 use function array_key_first;
 use function array_map;
-use function bin2hex;
 use function getenv;
 use function md5;
-use function random_bytes;
-use function realpath;
 use function sprintf;
 use function Symfony\Component\String\s;
-use function sys_get_temp_dir;
 use function uasort;
 
 /**
@@ -36,6 +32,8 @@ use function uasort;
  */
 trait MakeTrait
 {
+    use TemporaryRootTrait;
+
     protected const array COLORED_ENV = [
         'NO_COLOR'    => '',
         'FORCE_COLOR' => '1',
@@ -48,6 +46,7 @@ trait MakeTrait
     private const string MAKEFILE_PATH       = self::PROJECT_DIRECTORY . '/conf/Makefile';
     private const string FIXTURES_DIRECTORY  = __DIR__ . '/../../Fixtures/Make/Help';
     private const string FIXTURE_ROOT_PREFIX = 'brnshkr-make-fixture-';
+    private const string STUBS_DIRECTORY     = __DIR__ . '/../../Fixtures/Make/Stubs';
     private const int CONCURRENT_RUNS        = 2;
 
     private const array UNLINKED_PROJECT_ENTRIES = [
@@ -72,23 +71,6 @@ trait MakeTrait
      */
     private array $fixtureCopies = [];
 
-    /**
-     * @var list<string>
-     */
-    private array $fixtureRoots = [];
-
-    #[After]
-    public function removeTheFixtureRoots(): void
-    {
-        foreach ($this->fixtureRoots as $fixtureRoot) {
-            if (!Str::startsWith($fixtureRoot, sys_get_temp_dir() . '/' . self::FIXTURE_ROOT_PREFIX)) {
-                throw new RuntimeException(sprintf('`%s` is no fixture root, so it is not removed.', $fixtureRoot));
-            }
-        }
-
-        (new Filesystem())->remove($this->fixtureRoots);
-    }
-
     private function getFixtureCopy(string $fixtureDirectory): string
     {
         return $this->fixtureCopies[$fixtureDirectory] ??= $this->createFixtureCopy($fixtureDirectory);
@@ -98,21 +80,19 @@ trait MakeTrait
     {
         $fixtureCopy = $this->createFixtureRoot() . '/' . self::getProjectRelativePath($fixtureDirectory);
 
-        (new Filesystem())->mirror($fixtureDirectory, $fixtureCopy);
-        (new Process(['git', 'init', '--quiet'], $fixtureCopy))->mustRun();
-        (new Process(['git', 'add', '--all'], $fixtureCopy))->mustRun();
+        new Filesystem()->mirror($fixtureDirectory, $fixtureCopy);
+        new Process(['git', 'init', '--quiet'], $fixtureCopy)->mustRun();
+        new Process(['git', 'add', '--all'], $fixtureCopy)->mustRun();
 
         return $fixtureCopy;
     }
 
     private function createFixtureRoot(): string
     {
-        $fixtureRoot = sys_get_temp_dir() . '/' . self::FIXTURE_ROOT_PREFIX . bin2hex(random_bytes(6));
+        $fixtureRoot = $this->createTemporaryRoot(self::FIXTURE_ROOT_PREFIX);
         $filesystem  = new Filesystem();
 
-        $this->fixtureRoots[] = $fixtureRoot;
-
-        $finder = (new Finder())
+        $finder = new Finder()
             ->in(self::getRealPath(self::PROJECT_DIRECTORY))
             ->depth(0)
             ->ignoreDotFiles(false)
@@ -134,7 +114,7 @@ trait MakeTrait
 
     private static function commitInto(string $directory, string $message): void
     {
-        (new Process([
+        new Process([
             'git',
             '-c',
             'user.name=Acme',
@@ -148,7 +128,18 @@ trait MakeTrait
             '--no-verify',
             '--message',
             $message,
-        ], $directory))->mustRun();
+        ], $directory)->mustRun();
+    }
+
+    private static function tagInto(string $directory, string $tag): void
+    {
+        new Process([
+            'git',
+            '-c',
+            'tag.gpgsign=false',
+            'tag',
+            $tag,
+        ], $directory)->mustRun();
     }
 
     /**
@@ -226,9 +217,14 @@ trait MakeTrait
      * @param list<string> $args
      * @param array<string, string> $env
      */
-    private static function createMakeProcess(array $args, array $env, ?string $directory): Process
-    {
+    private static function createMakeProcess(
+        array $args,
+        array $env,
+        ?string $directory,
+        bool $isMergingStreams = true,
+    ): Process {
         return new Process([
+            ...($isMergingStreams ? ['sh', '-c', 'exec "$@" 2>&1', 'sh'] : []),
             'make',
             '--no-print-directory',
             ...($directory === null ? ['-f', self::MAKEFILE_PATH] : []),
@@ -270,15 +266,16 @@ trait MakeTrait
     {
         return [
             ...array_map(static fn (): false => false, getenv()),
-            'HOME' => Str::fromEnvironment('HOME'),
-            'PATH' => Str::fromEnvironment('PATH') ?: throw new RuntimeException('`PATH` is not set.'),
+            'GIT_CEILING_DIRECTORIES' => self::getTemporaryDirectory(),
+            'HOME'                    => Str::fromEnvironment('HOME'),
+            'PATH'                    => self::STUBS_DIRECTORY . '/bin:' . (Str::fromEnvironment('PATH') ?: throw new RuntimeException('`PATH` is not set.')),
             ...self::BASELINE_ENV,
         ];
     }
 
     private static function getRealPath(string $path): string
     {
-        return realpath($path) ?: throw new RuntimeException(sprintf('`%s` does not exist.', $path));
+        return new Filesystem()->readlink($path, true) ?? throw new RuntimeException(sprintf('`%s` does not exist.', $path));
     }
 
     private static function assertContainsSymbol(string $symbol, string $output): void
@@ -337,8 +334,8 @@ trait MakeTrait
         );
 
         $differ = new Differ(new StrictUnifiedDiffOutputBuilder([
-            'fromFile' => '',
-            'toFile'   => '',
+            'addLineNumbers' => false,
+            'header'         => '',
         ]));
 
         $renderedOutputs = [$baseScenario => $baseOutput];
@@ -352,11 +349,7 @@ trait MakeTrait
             }
 
             $diffs = array_map(
-                static fn (string $reference): string => Str::replaceMatches(
-                    Str::trimPrefix($differ->diff($reference, $output), "--- \n+++ \n"),
-                    '/^@@ .+ @@$/m',
-                    static fn (): string => '@@ @@',
-                ),
+                static fn (string $reference): string => $differ->diff($reference, $output),
                 $renderedOutputs,
             );
 
@@ -395,11 +388,13 @@ trait MakeTrait
         string $directory,
         ?string $input = null,
         array $env = [],
+        ?int $rowCount = null,
     ): string {
         $process = new Process([
             'script',
             '-qfc',
-            sprintf('make --no-print-directory -C %s %s', $directory, Str::join($args, ' ')),
+            ($rowCount === null ? '' : sprintf('stty rows %d cols 100; ', $rowCount))
+            . sprintf('make --no-print-directory -C %s %s', $directory, Str::join($args, ' ')),
             '/dev/null',
         ], env: [
             ...self::getBaselineEnvironment(),

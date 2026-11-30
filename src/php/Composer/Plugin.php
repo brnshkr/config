@@ -6,42 +6,40 @@ namespace Brnshkr\Config\Composer;
 
 use Brnshkr\Config\Composer\Command\CommandProvider;
 use Brnshkr\Config\ComposerJson;
+use Brnshkr\Config\File;
+use Brnshkr\Config\Json;
+use Brnshkr\Config\Mate\Support\Project;
+use Brnshkr\Config\ProjectDirectory;
 use Composer\Composer;
 use Composer\EventDispatcher\EventSubscriberInterface;
 use Composer\IO\IOInterface;
-use Composer\Package\BasePackage;
 use Composer\Plugin\Capability\CommandProvider as BaseCommandProvider;
 use Composer\Plugin\Capable;
-use Composer\Plugin\CommandEvent;
-use Composer\Plugin\PluginEvents;
 use Composer\Plugin\PluginInterface;
-use Composer\Plugin\PrePoolCreateEvent;
 use Composer\Script\ScriptEvents;
-use DateTimeImmutable;
+use Composer\Util\Platform;
+use Composer\Util\ProcessExecutor;
+use JsonException;
 use Override;
 use RuntimeException;
+use Symfony\Component\Filesystem\Exception\IOException;
 
-use function array_any;
-use function array_filter;
-use function array_values;
-use function in_array;
 use function is_array;
-use function sprintf;
+use function is_file;
+use function is_string;
+
+use const PHP_BINARY;
 
 /**
- * @internal Brnshkr\Config\Composer
+ * @internal
  */
 final class Plugin implements Capable, EventSubscriberInterface, PluginInterface
 {
-    private const array LOCK_REFRESH_PACKAGES = [
-        'lock',
-        'mirrors',
-        'nothing',
-    ];
-
-    private bool $isLockRefresh = false;
+    private const string DISABLED_SKILLS_RECORD = 'mate-disabled-skills';
 
     private Composer $composer;
+
+    private IOInterface $io;
 
     private Console $console;
 
@@ -54,6 +52,7 @@ final class Plugin implements Capable, EventSubscriberInterface, PluginInterface
     public function activate(Composer $composer, IOInterface $io): void
     {
         $this->composer            = $composer;
+        $this->io                  = $io;
         $this->libraryComposerJson = ComposerJson::forThisLibrary();
         $this->console             = new Console($io, $this->libraryComposerJson);
     }
@@ -82,26 +81,14 @@ final class Plugin implements Capable, EventSubscriberInterface, PluginInterface
     public static function getSubscribedEvents(): array
     {
         return [
-            PluginEvents::COMMAND          => 'onCommand',
-            PluginEvents::PRE_POOL_CREATE  => 'onPrePoolCreate',
-            ScriptEvents::POST_INSTALL_CMD => 'onPostInstall',
+            ScriptEvents::POST_INSTALL_CMD => [
+                ['onPostInstall', 0],
+                ['disableMateSkillsWithoutMakefile', -10],
+            ],
+            ScriptEvents::POST_UPDATE_CMD => [
+                ['disableMateSkillsWithoutMakefile', -10],
+            ],
         ];
-    }
-
-    public function onCommand(CommandEvent $commandEvent): void
-    {
-        if ($commandEvent->getCommandName() !== 'update') {
-            return;
-        }
-
-        $input    = $commandEvent->getInput();
-        $packages = $input->getArgument('packages');
-
-        $this->isLockRefresh = $input->getOption('lock') === true
-            || (is_array($packages) && array_any(
-                $packages,
-                static fn (mixed $package): bool => in_array($package, self::LOCK_REFRESH_PACKAGES, true),
-            ));
     }
 
     /**
@@ -113,56 +100,66 @@ final class Plugin implements Capable, EventSubscriberInterface, PluginInterface
     }
 
     /**
+     * @throws IOException
+     * @throws JsonException
      * @throws RuntimeException
      */
-    public function onPrePoolCreate(PrePoolCreateEvent $prePoolCreateEvent): void
+    public function disableMateSkillsWithoutMakefile(): void
     {
-        if ($this->isLockRefresh) {
+        $rootDirectory   = Platform::getCwd();
+        $mateBinary      = $this->composer->getConfig()->get('bin-dir') . '/mate';
+        $packageFullName = $this->libraryComposerJson->getPackageFullName();
+
+        if (!is_file($mateBinary)
+            || !is_file($rootDirectory . '/mate/extensions.php')
+            || !Project::isMakefileMissing($this->composer->getPackage()->getName(), $rootDirectory)) {
             return;
         }
 
-        $releaseAge = ReleaseAge::fromExtra(
-            $this->composer->getPackage()->getExtra(),
-            $this->libraryComposerJson->getPackageOrganization(),
-            $this->libraryComposerJson->getPackageName(),
-        );
+        $processExecutor = new ProcessExecutor($this->io);
+        $skillList       = '';
 
-        $request  = $prePoolCreateEvent->getRequest();
-        $packages = $prePoolCreateEvent->getPackages();
+        $processExecutor->execute([
+            PHP_BINARY,
+            $mateBinary,
+            'skills:list',
+            '--format=json',
+        ], $skillList, $rootDirectory);
 
-        $unpinnedPackages = array_filter(
-            $packages,
-            static fn (BasePackage $basePackage): bool => !$request->isFixedPackage($basePackage)
-                && !$request->isLockedPackage($basePackage),
-        );
+        $skills = Json::decode(is_string($skillList) ? $skillList : '{}')['skills'] ?? [];
+        $record = '';
 
-        $heldBackPackages  = $releaseAge->getHeldBackPackages($unpinnedPackages, new DateTimeImmutable());
-        $uncheckedPackages = $releaseAge->getPackagesWithoutReleaseTime($unpinnedPackages);
+        foreach (is_array($skills) ? $skills : [] as $skill) {
+            $skillName = is_array($skill) ? $skill['original_name'] ?? null : null;
 
-        $this->reportPackages('Held back as younger than the minimum release age:', $heldBackPackages);
-        $this->reportPackages('Taken unchecked, as they have no release time:', $uncheckedPackages);
+            if (!is_array($skill)
+                || !is_string($skillName)
+                || ($skill['package'] ?? null) !== $packageFullName
+                || ($skill['enabled'] ?? null) !== true) {
+                continue;
+            }
 
-        $prePoolCreateEvent->setPackages(array_values(array_filter(
-            $packages,
-            static fn (BasePackage $basePackage): bool => !in_array($basePackage, $heldBackPackages, true),
-        )));
-    }
+            $skillDisableExitCode = $processExecutor->execute([
+                PHP_BINARY,
+                $mateBinary,
+                'skills:disable',
+                '--quiet',
+                $skillName,
+            ], $ignoredOutput, $rootDirectory);
 
-    /**
-     * @param list<BasePackage> $packages
-     *
-     * @throws RuntimeException
-     */
-    private function reportPackages(string $heading, array $packages): void
-    {
-        if ($packages === []) {
+            if ($skillDisableExitCode === 0) {
+                $record .= $skillName . " makefile\n";
+            }
+        }
+
+        if ($record === '') {
             return;
         }
 
-        $this->console->writeInfo($heading);
-
-        foreach ($packages as $package) {
-            $this->console->writeInfo(sprintf('  %s %s', $package->getPrettyName(), $package->getPrettyVersion()));
+        try {
+            File::append($rootDirectory . '/' . ProjectDirectory::getOwnCache() . '/' . self::DISABLED_SKILLS_RECORD, $record);
+        } catch (RuntimeException $runtimeException) {
+            $this->console->writeWarning($runtimeException->getMessage());
         }
     }
 }

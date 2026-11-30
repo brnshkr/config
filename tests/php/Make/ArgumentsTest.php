@@ -11,6 +11,8 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Filesystem\Filesystem;
 
+use function sprintf;
+
 /**
  * @internal
  */
@@ -20,12 +22,13 @@ final class ArgumentsTest extends TestCase
     use MakeTrait;
 
     private const string SUGGESTIONS_DIRECTORY = __DIR__ . '/../Fixtures/Make/Suggestions';
+    private const string TEMPORARY_ROOT_PREFIX = 'brnshkr-arguments-';
 
     public function testAProjectNameTheRecipesCannotQuoteIsRefused(): void
     {
         $result = $this->runMake(['help'], directory: $this->writeProject('it\'s'), doExpectFailure: true);
 
-        self::assertStringContainsString('holds a character the recipes cannot quote', $result);
+        self::assertStringContainsString('Unquotable character in', $result);
     }
 
     public function testAPackageNamedForTheParentDirectoryIsRefused(): void
@@ -36,7 +39,7 @@ final class ArgumentsTest extends TestCase
             doExpectFailure: true,
         );
 
-        self::assertStringContainsString('`vendor/..` cannot name a package', $result);
+        self::assertStringContainsString('`vendor/..` is no package name', $result);
     }
 
     #[DataProvider('provideABareExportIsRefusedCases')]
@@ -61,6 +64,31 @@ final class ArgumentsTest extends TestCase
         yield 'commented' => ['export # Acme passes everything on'];
 
         yield 'special target' => ['.EXPORT_ALL_VARIABLES:'];
+    }
+
+    #[DataProvider('provideAValueMakeOrTheShellWouldRunIsRefusedCases')]
+    public function testAValueMakeOrTheShellWouldRunIsRefused(string $value, string $refusal): void
+    {
+        $markerPath = $this->createMarkerPath(self::TEMPORARY_ROOT_PREFIX);
+
+        $result = $this->runMake(
+            ['help', 'ACME=' . sprintf($value, $markerPath)],
+            directory: self::CONSUMER_DIRECTORY,
+            doExpectFailure: true,
+        );
+
+        self::assertFileDoesNotExist($markerPath);
+        self::assertStringContainsString($refusal, $result);
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function provideAValueMakeOrTheShellWouldRunIsRefusedCases(): iterable
+    {
+        yield 'make function' => ['$(shell touch %s)', 'Unexpected `$` in `ACME`. Write it as `$$`'];
+
+        yield 'command substitution' => ['`touch %s`', 'Unexpected backtick in `ACME`'];
     }
 
     public function testACollidingNameStaysWithTheProjectAndTheSharedOneMovesAside(): void
@@ -122,6 +150,8 @@ final class ArgumentsTest extends TestCase
 
     public function testAnArgumentReachesTheTargetAsWritten(): void
     {
+        $markerPath = $this->createMarkerPath(self::TEMPORARY_ROOT_PREFIX);
+
         $result = $this->runMake(
             ['consumer-arguments', '--', '--filter', 'A|B', 'c$HOME'],
             directory: self::CONSUMER_DIRECTORY,
@@ -135,11 +165,20 @@ final class ArgumentsTest extends TestCase
 
         $spacedFirst = $this->runMake(['consumer-arguments', 'ARGS=\'a b\' c'], directory: self::CONSUMER_DIRECTORY);
 
+        $inert = $this->runMake(
+            ['-n', 'rector', sprintf('ARGS=`touch %s` $$(touch %s)', $markerPath, $markerPath)],
+            ['PATH' => self::TOOLS_DIRECTORY . '/bin:' . Str::fromEnvironment('PATH')],
+            self::TOOLS_DIRECTORY,
+        );
+
         self::assertStringContainsString('consumer-arguments [\'--filter\' \'A|B\'', $result);
-        self::assertStringContainsString('consumer-arguments [\'a b\' c] [\'a b\']', $spacedFirst);
+        self::assertStringContainsString('consumer-arguments [\'a b\' \'c\'] [\'a b\']', $spacedFirst);
         self::assertStringNotContainsString('cOME', $result);
         self::assertStringContainsString('\'a b.php\' --config', $spaced);
         self::assertStringContainsString('--dry-run', $spaced);
+        self::assertFileDoesNotExist($markerPath);
+        self::assertStringContainsString('\'`touch\'', $inert);
+        self::assertStringContainsString('\'$(touch\'', $inert);
     }
 
     public function testAnOptionWithAValueReachesTheTargetItFollows(): void
@@ -171,7 +210,7 @@ final class ArgumentsTest extends TestCase
             doExpectFailure: true,
         );
 
-        self::assertStringContainsString('`build` is a target of this project, so it cannot follow `bun`', $result);
+        self::assertStringContainsString('Project target `build` cannot follow `bun`', $result);
         self::assertStringNotContainsString('tsdown', $result);
     }
 
@@ -215,11 +254,16 @@ final class ArgumentsTest extends TestCase
 
     public function testUnknownCommandIsReported(): void
     {
-        $result = $this->runMake(['no-such-command'], directory: self::CONSUMER_DIRECTORY, doExpectFailure: true);
+        $process = self::createMakeProcess(['no-such-command'], [], self::CONSUMER_DIRECTORY, isMergingStreams: false);
 
-        self::assertStringContainsString('Unknown command', $result);
-        self::assertStringContainsString('no-such-command', $result);
-        self::assertStringContainsString('to see available commands', $result);
+        $process->run();
+
+        $errorOutput = $this->normalizeOutput($process->getErrorOutput());
+
+        self::assertSame('', $process->getOutput());
+        self::assertStringContainsString('Unknown command', $errorOutput);
+        self::assertStringContainsString('no-such-command', $errorOutput);
+        self::assertStringContainsString('to see available commands', $errorOutput);
     }
 
     public function testAStageTypoIsOfferedItsStageGoalOverANearerLookingTarget(): void
@@ -239,7 +283,7 @@ final class ArgumentsTest extends TestCase
             doExpectFailure: true,
         );
 
-        self::assertStringContainsString('`fixtures` is a target of this project, so it cannot follow `cc`', $result);
+        self::assertStringContainsString('Project target `fixtures` cannot follow `cc`', $result);
         self::assertDoesNotMatchRegularExpression('/^collision$/m', $result);
     }
 

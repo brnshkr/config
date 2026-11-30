@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace Brnshkr\Config;
 
+use Brnshkr\Config\Exception\UnreachableException;
 use Brnshkr\Config\PhpStan\ProjectKernel;
 use Brnshkr\Config\PhpStan\Rule\ApiOrInternalTagRule;
 use Brnshkr\Config\PhpStan\Rule\Architecture\Architecture;
@@ -34,6 +35,7 @@ use Fruitcake\LaravelDebugbar\LaravelDebugbar;
 use InvalidArgumentException;
 use OutOfBoundsException;
 use PhpCsFixer\Finder as PhpCsFixerFinder;
+use PhpCsFixer\Fixer\FixerInterface;
 use PhpParser\Node;
 use PHPStan\Rules\PHPUnit\AssertEmptyIsDiscouragedRule;
 use PHPStan\Rules\PHPUnit\AssertEqualsIsDiscouragedRule;
@@ -41,6 +43,7 @@ use PHPStan\Rules\Rule;
 use PHPStan\Type\DynamicStaticMethodThrowTypeExtension;
 use Psr\Log\LoggerInterface;
 use Random\Randomizer;
+use Rector\Contract\Rector\RectorInterface;
 use RuntimeException;
 use SplFileInfo;
 use Symfony\Component\Clock\ClockInterface;
@@ -68,17 +71,21 @@ use Symfony\Contracts\HttpClient\HttpClientInterface;
 use Symplify\PHPStanRules\Rules as SymplifyPhpStanRules;
 use Tempest\Debug\Debug;
 use Throwable;
+use TwigCsFixer\Rules\RuleInterface;
 
 use function array_any;
+use function array_column;
 use function array_diff;
 use function array_filter;
 use function array_find;
-use function array_flip;
+use function array_intersect;
 use function array_is_list;
 use function array_key_exists;
+use function array_keys;
 use function array_map;
 use function array_merge;
 use function array_pop;
+use function array_shift;
 use function array_unique;
 use function array_values;
 use function class_exists;
@@ -143,6 +150,7 @@ if (class_exists(PhpStan::class)) {
  *     arguments?: array<array-key, mixed>,
  * }
  * @phpstan-type Config array{
+ *     conditionalTags?: array<class-string, array<non-empty-string, bool>>,
  *     includes: list<non-empty-string>,
  *     parameters: array<non-empty-string, mixed>,
  *     rules: list<class-string>,
@@ -182,6 +190,11 @@ final class PhpStan
     private static array $uncheckedExceptionCache = [];
 
     /**
+     * @var list<class-string>
+     */
+    private array $removedRules = [];
+
+    /**
      * @param Config $config
      */
     private function __construct(
@@ -198,7 +211,7 @@ final class PhpStan
      *
      * Pre-configures level=max, strict exception checking, every custom rule this package ships
      * (see `docs/php/phpstan/rules/`), the {@see FileFinderThrowTypeExtension} dynamic throw-type
-     * extension, and editor-URL handling. Conditionally enables strict rules, type-perfect and
+     * extension, and editor-URL handling. Conditionally enables strict rules, type-perfect, and
      * Symplify rules when their packages are installed.
      *
      * @param ?Finder $finder - pre-configured Finder to extend, or null for project defaults
@@ -277,7 +290,7 @@ final class PhpStan
 
         $analysisPaths = self::getAnalysisPaths($finder);
 
-        $phpStanConfig = (new self())
+        $phpStanConfig = new self()
             ->setLevel('max')
             ->setPaths($analysisPaths['paths'], $analysisPaths['excludedPaths'])
             ->addFileExtensions(FileFinder::MARKDOWN_EXTENSIONS)
@@ -486,10 +499,25 @@ final class PhpStan
      * Finalize the builder into the raw PHPStan config array.
      *
      * @return Config finalized config with the four top-level sections (includes, parameters, rules, services)
+     *
+     * @throws RuntimeException when a `composer.json` cannot be read
      */
     public function build(): array
     {
-        return $this->config;
+        $config = $this->config;
+
+        $conditionallyTaggedRules = $this->removedRules === []
+            ? []
+            : array_intersect(
+                $this->removedRules,
+                self::getConditionallyTaggedClasses([...$config['includes'], ...self::getExtensionIncludePaths()]),
+            );
+
+        foreach ($conditionallyTaggedRules as $rule) {
+            $config['conditionalTags'][$rule] = [self::TAG_RULE[0] => false];
+        }
+
+        return $config;
     }
 
     /**
@@ -634,12 +662,14 @@ final class PhpStan
     /**
      * Remove previously registered rules by class-string.
      *
-     * Removes matching entries from both the `rules:` and `services:` sections.
+     * Removes matching rules, including those an included config registers.
      *
      * @param list<class-string> $rules - rule class-strings to drop
      */
     public function removeRules(array $rules): self
     {
+        $this->removedRules = self::appendUnique($this->removedRules, $rules);
+
         $this->config['rules'] = array_values(array_filter(
             $this->config['rules'],
             static fn (string $existingRule): bool => !in_array($existingRule, $rules, true),
@@ -1524,8 +1554,8 @@ final class PhpStan
      * @example
      * ```php
      * $builder->addArchitecture([
-     *     ...Architecture::laravel(root: 'Acme'),
-     *     ...Architecture::doctrine(root: 'Acme'),
+     *     Architecture::laravel(root: 'Acme'),
+     *     Architecture::doctrine(root: 'Acme'),
      * ]);
      * ```
      */
@@ -1682,7 +1712,7 @@ final class PhpStan
      * ```php
      * use Brnshkr\Config\PhpStan\Rule\Architecture\Doctrine\EntityAndRepositoryTest;
      *
-     * PhpStan::configurePhpAtTest(EntityAndRepositoryTest::class, ['root' => 'Acme']);
+     * PhpStan::configurePhpAtTest(EntityAndRepositoryTest::class, ['roots' => ['Acme']]);
      * ```
      */
     public static function configurePhpAtTest(string $class, array $arguments = []): array
@@ -1991,6 +2021,14 @@ final class PhpStan
             self::configureRule(SymplifyPhpStanRules\ForbiddenFuncCallRule::class, [
                 'forbiddenFunctions' => self::getForbiddenFunctions(),
             ]),
+            self::configureRule(SymplifyPhpStanRules\SeeAnnotationToTestRule::class, [
+                'requiredSeeTypes' => [
+                    FixerInterface::class,
+                    RectorInterface::class,
+                    Rule::class,
+                    RuleInterface::class,
+                ],
+            ]),
         ];
     }
 
@@ -2057,35 +2095,46 @@ final class PhpStan
     private static function getForbiddenFunctions(): array
     {
         $forbiddenFunctions = [
-            'eval'                  => 'Usage of this function is strongly discouraged. If using this function is really the only option, please disable this rule for this line.',
-            'compact'               => 'Explicitly assign to keys in the array.',
-            'extract'               => 'Explicitly define variables for the entries of the array.',
-            'define'                => 'Declare the constant with "const" instead.',
-            'assert'                => 'Throw a "LogicException" or a domain exception instead.',
-            'method_exists'         => 'Usage of this function is discouraged. If using this function is really the only option, please disable this rule for this line.',
-            'property_exists'       => 'Usage of this function is discouraged. If using this function is really the only option, please disable this rule for this line.',
-            'spl_autoload'          => 'Usage of this function is discouraged. If using this function is really the only option, please disable this rule for this line.',
-            'spl_autoload_*'        => 'Usage of this function is discouraged. If using this function is really the only option, please disable this rule for this line.',
-            'call_user_func'        => 'Call the callable directly instead.',
-            'call_user_func_array'  => 'Call the callable directly, spreading the arguments, instead.',
-            'func_get_args'         => 'Use a variadic parameter instead.',
-            'gettype'               => 'Use "get_debug_type()" instead.',
-            'settype'               => 'Use a cast instead.',
-            'getenv'                => 'Read the environment in one place and inject the value instead.',
-            'putenv'                => 'Pass the environment to the process that needs it instead.',
-            'ini_set'               => 'Configure the runtime in php.ini instead.',
-            'set_time_limit'        => 'Configure the runtime in php.ini instead.',
-            'error_reporting'       => 'Configure the runtime in php.ini instead.',
-            'rand'                  => 'Use "random_int()" instead.',
-            'mt_rand'               => 'Use "random_int()" instead.',
-            'lcg_value'             => sprintf('Use "%s::nextFloat()" instead.', Randomizer::class),
-            'array_rand'            => sprintf('Use "%s::pickArrayKeys()" instead.', Randomizer::class),
-            'shuffle'               => sprintf('Use "%s::shuffleArray()" instead.', Randomizer::class),
-            'str_shuffle'           => sprintf('Use "%s::shuffleBytes()" instead.', Randomizer::class),
-            'var_dump'              => 'Please remove all debug functions. Use a logger if needed.',
-            'print_r'               => 'Please remove all debug functions. Use a logger if needed.',
-            'debug_backtrace'       => 'Please remove all debug functions. Use a logger if needed.',
-            'debug_print_backtrace' => 'Please remove all debug functions. Use a logger if needed.',
+            'eval'                      => 'Usage of this function is strongly discouraged. If using this function is really the only option, please disable this rule for this line.',
+            'compact'                   => 'Explicitly assign to keys in the array.',
+            'extract'                   => 'Explicitly define variables for the entries of the array.',
+            'define'                    => 'Declare the constant with "const" instead.',
+            'assert'                    => 'Throw a "LogicException" or a domain exception instead.',
+            'method_exists'             => 'Usage of this function is discouraged. If using this function is really the only option, please disable this rule for this line.',
+            'property_exists'           => 'Usage of this function is discouraged. If using this function is really the only option, please disable this rule for this line.',
+            'spl_autoload'              => 'Usage of this function is discouraged. If using this function is really the only option, please disable this rule for this line.',
+            'spl_autoload_*'            => 'Usage of this function is discouraged. If using this function is really the only option, please disable this rule for this line.',
+            'call_user_func'            => 'Call the callable directly instead.',
+            'call_user_func_array'      => 'Call the callable directly, spreading the arguments, instead.',
+            'forward_static_call'       => 'Call the callable directly instead.',
+            'forward_static_call_array' => 'Call the callable directly, spreading the arguments, instead.',
+            'func_get_args'             => 'Use a variadic parameter instead.',
+            'func_get_arg'              => 'Use a variadic parameter instead.',
+            'func_num_args'             => 'Use a variadic parameter instead.',
+            'gettype'                   => 'Use "get_debug_type()" instead.',
+            'settype'                   => 'Use a cast instead.',
+            'getenv'                    => 'Read the environment in one place and inject the value instead.',
+            'putenv'                    => 'Pass the environment to the process that needs it instead.',
+            'ini_set'                   => 'Configure the runtime in php.ini instead.',
+            'ini_alter'                 => 'Configure the runtime in php.ini instead.',
+            'ini_restore'               => 'Configure the runtime in php.ini instead.',
+            'set_include_path'          => 'Configure the runtime in php.ini instead.',
+            'date_default_timezone_set' => 'Configure the runtime in php.ini instead.',
+            'set_time_limit'            => 'Configure the runtime in php.ini instead.',
+            'error_reporting'           => 'Configure the runtime in php.ini instead.',
+            'rand'                      => 'Use "random_int()" instead.',
+            'mt_rand'                   => 'Use "random_int()" instead.',
+            'srand'                     => sprintf('Use "%s" with a seeded engine instead.', Randomizer::class),
+            'mt_srand'                  => sprintf('Use "%s" with a seeded engine instead.', Randomizer::class),
+            'lcg_value'                 => sprintf('Use "%s::nextFloat()" instead.', Randomizer::class),
+            'array_rand'                => sprintf('Use "%s::pickArrayKeys()" instead.', Randomizer::class),
+            'shuffle'                   => sprintf('Use "%s::shuffleArray()" instead.', Randomizer::class),
+            'str_shuffle'               => sprintf('Use "%s::shuffleBytes()" instead.', Randomizer::class),
+            'var_dump'                  => 'Please remove all debug functions. Use a logger if needed.',
+            'print_r'                   => 'Please remove all debug functions. Use a logger if needed.',
+            'phpinfo'                   => 'Please remove all debug functions. Use a logger if needed.',
+            'debug_backtrace'           => 'Please remove all debug functions. Use a logger if needed.',
+            'debug_print_backtrace'     => 'Please remove all debug functions. Use a logger if needed.',
         ];
 
         /** @disregard P1009 symfony/var-dumper and tempest/debug are not dependencies of brnshkr/config */
@@ -2112,25 +2161,44 @@ final class PhpStan
 
         /** @disregard P1009 psr/log is not a dependency of brnshkr/config */
         if (interface_exists(LoggerInterface::class)) {
-            $forbiddenFunctions['error_log'] = sprintf('Use "%s" instead.', LoggerInterface::class);
+            $forbiddenFunctions = [
+                ...$forbiddenFunctions,
+                'error_log' => sprintf('Use "%s" instead.', LoggerInterface::class),
+                'openlog'   => sprintf('Use "%s" instead.', LoggerInterface::class),
+                'syslog'    => sprintf('Use "%s" instead.', LoggerInterface::class),
+            ];
         }
 
         /** @disregard P1009 symfony/clock is not a dependency of brnshkr/config */
         if (interface_exists(ClockInterface::class)) {
             $forbiddenFunctions = [
                 ...$forbiddenFunctions,
-                'date'      => sprintf('Use "%s::now()->format()" instead.', ClockInterface::class),
-                'microtime' => sprintf('Use "%s::now()" instead.', ClockInterface::class),
-                'sleep'     => sprintf('Use "%s::sleep()" instead.', ClockInterface::class),
-                'time'      => sprintf('Use "%s::now()" instead.', ClockInterface::class),
-                'usleep'    => sprintf('Use "%s::sleep()" instead.', ClockInterface::class),
+                'date'             => sprintf('Use "%s::now()->format()" instead.', ClockInterface::class),
+                'getdate'          => sprintf('Use "%s::now()->format()" instead.', ClockInterface::class),
+                'gettimeofday'     => sprintf('Use "%s::now()" instead.', ClockInterface::class),
+                'gmdate'           => sprintf('Use "%s::now()->format()" instead.', ClockInterface::class),
+                'hrtime'           => sprintf('Use "%s::now()" instead.', ClockInterface::class),
+                'idate'            => sprintf('Use "%s::now()->format()" instead.', ClockInterface::class),
+                'localtime'        => sprintf('Use "%s::now()->format()" instead.', ClockInterface::class),
+                'microtime'        => sprintf('Use "%s::now()" instead.', ClockInterface::class),
+                'sleep'            => sprintf('Use "%s::sleep()" instead.', ClockInterface::class),
+                'time'             => sprintf('Use "%s::now()" instead.', ClockInterface::class),
+                'time_nanosleep'   => sprintf('Use "%s::sleep()" instead.', ClockInterface::class),
+                'time_sleep_until' => sprintf('Use "%s::sleep()" instead.', ClockInterface::class),
+                'usleep'           => sprintf('Use "%s::sleep()" instead.', ClockInterface::class),
             ];
         }
 
         /** @disregard P1009 symfony/clock is not a dependency of brnshkr/config */
         if (class_exists(DatePoint::class)) {
-            $forbiddenFunctions['mktime']    = sprintf('Use "%s" instead.', DatePoint::class);
-            $forbiddenFunctions['strtotime'] = sprintf('Use "%s" instead.', DatePoint::class);
+            $forbiddenFunctions = [
+                ...$forbiddenFunctions,
+                'date_create'           => sprintf('Use "%s" instead.', DatePoint::class),
+                'date_create_immutable' => sprintf('Use "%s" instead.', DatePoint::class),
+                'gmmktime'              => sprintf('Use "%s" instead.', DatePoint::class),
+                'mktime'                => sprintf('Use "%s" instead.', DatePoint::class),
+                'strtotime'             => sprintf('Use "%s" instead.', DatePoint::class),
+            ];
         }
 
         if (class_exists(Filesystem::class)) {
@@ -2140,11 +2208,14 @@ final class PhpStan
                 'chmod'             => sprintf('Use "%s::chmod()" instead.', Filesystem::class),
                 'chown'             => sprintf('Use "%s::chown()" instead.', Filesystem::class),
                 'copy'              => sprintf('Use "%s::copy()" instead.', Filesystem::class),
+                'file'              => sprintf('Use "%s::readFile()" instead.', Filesystem::class),
+                'file_exists'       => sprintf('Use "%s::exists()" instead.', Filesystem::class),
                 'file_get_contents' => sprintf('Use "%s::readFile()" instead.', Filesystem::class),
                 'file_put_contents' => sprintf('Use "%1$s::dumpFile()" or "%1$s::appendToFile()" instead.', Filesystem::class),
                 'link'              => sprintf('Use "%s::hardlink()" instead.', Filesystem::class),
                 'mkdir'             => sprintf('Use "%s::mkdir()" instead.', Filesystem::class),
                 'readlink'          => sprintf('Use "%s::readlink()" instead.', Filesystem::class),
+                'realpath'          => sprintf('Use "%s::readlink()" with "$canonicalize" instead.', Filesystem::class),
                 'rename'            => sprintf('Use "%s::rename()" instead.', Filesystem::class),
                 'rmdir'             => sprintf('Use "%s::remove()" instead.', Filesystem::class),
                 'symlink'           => sprintf('Use "%s::symlink()" instead.', Filesystem::class),
@@ -2178,8 +2249,10 @@ final class PhpStan
             $forbiddenFunctions = [
                 ...$forbiddenFunctions,
                 'header'             => sprintf('Use "%s" instead.', Response::class),
+                'header_remove'      => sprintf('Use "%s" instead.', Response::class),
                 'http_response_code' => sprintf('Use "%s::setStatusCode()" instead.', Response::class),
                 'setcookie'          => sprintf('Use "%s::headers->setCookie()" instead.', Response::class),
+                'setrawcookie'       => sprintf('Use "%s::headers->setCookie()" instead.', Response::class),
             ];
         }
 
@@ -2196,7 +2269,8 @@ final class PhpStan
 
         /** @disregard P1009 symfony/mailer is not a dependency of brnshkr/config */
         if (interface_exists(MailerInterface::class)) {
-            $forbiddenFunctions['mail'] = sprintf('Use "%s::send()" instead.', MailerInterface::class);
+            $forbiddenFunctions['mail']         = sprintf('Use "%s::send()" instead.', MailerInterface::class);
+            $forbiddenFunctions['mb_send_mail'] = sprintf('Use "%s::send()" instead.', MailerInterface::class);
         }
 
         /** @disregard P1009 symfony/mime is not a dependency of brnshkr/config */
@@ -2225,6 +2299,7 @@ final class PhpStan
 
         /** @disregard P1009 symfony/serializer is not a dependency of brnshkr/config */
         if (interface_exists(SerializerInterface::class)) {
+            $forbiddenFunctions['serialize']   = sprintf('Use "%s::serialize()" instead.', SerializerInterface::class);
             $forbiddenFunctions['unserialize'] = sprintf('Use "%s::deserialize()" instead.', SerializerInterface::class);
         }
 
@@ -2233,62 +2308,74 @@ final class PhpStan
 
             $forbiddenFunctions = [
                 ...$forbiddenFunctions,
-                'ucfirst'               => sprintf('Use "%s::title()" instead.', $stringFunction),
-                'mb_ucfirst'            => sprintf('Use "%s::title()" instead.', $stringFunction),
-                'ucwords'               => sprintf('Use "%s::title()" instead.', $stringFunction),
-                'str_pad'               => sprintf('Use "%s::{padBoth,padEnd,padStart}()" instead.', $stringFunction),
-                'mb_str_pad'            => sprintf('Use "%s::{padBoth,padEnd,padStart}()" instead.', $stringFunction),
-                'trim'                  => sprintf('Use "%s::trim()" instead.', $stringFunction),
-                'mb_trim'               => sprintf('Use "%s::trim()" instead.', $stringFunction),
-                'ltrim'                 => sprintf('Use "%s::trimStart()" instead.', $stringFunction),
-                'mb_ltrim'              => sprintf('Use "%s::trimStart()" instead.', $stringFunction),
-                'rtrim'                 => sprintf('Use "%s::trimEnd()" instead.', $stringFunction),
-                'mb_rtrim'              => sprintf('Use "%s::trimEnd()" instead.', $stringFunction),
-                'str_split'             => sprintf('Use "%s::chunk()" instead.', $stringFunction),
-                'mb_str_split'          => sprintf('Use "%s::chunk()" instead.', $stringFunction),
-                'mb_split'              => sprintf('Use "%s::split()" instead.', $stringFunction),
-                'explode'               => sprintf('Use "%s::split()" instead.', $stringFunction),
-                'implode'               => sprintf('Use "%s::join()" instead.', $stringFunction),
-                'join'                  => sprintf('Use "%s::join()" instead.', $stringFunction),
-                'preg_split'            => sprintf('Use "%s::split()" with a "PREG_SPLIT_*" flag instead.', $stringFunction),
-                'strlen'                => sprintf('Use "%s::length()" instead.', $stringFunction),
-                'mb_strlen'             => sprintf('Use "%s::length()" instead.', $stringFunction),
-                'strtolower'            => sprintf('Use "%s::lower()" instead.', $stringFunction),
-                'mb_strtolower'         => sprintf('Use "%s::lower()" instead.', $stringFunction),
-                'strtoupper'            => sprintf('Use "%s::upper()" instead.', $stringFunction),
-                'mb_strtoupper'         => sprintf('Use "%s::upper()" instead.', $stringFunction),
-                'substr'                => sprintf('Use "%s::slice()" instead.', $stringFunction),
-                'mb_substr'             => sprintf('Use "%s::slice()" instead.', $stringFunction),
-                'str_contains'          => sprintf('Use "%s::containsAny()" instead.', $stringFunction),
-                'str_starts_with'       => sprintf('Use "%s::startsWith()" instead.', $stringFunction),
-                'str_ends_with'         => sprintf('Use "%s::endsWith()" instead.', $stringFunction),
-                'str_replace'           => sprintf('Use "%s::replace()" instead.', $stringFunction),
-                'str_ireplace'          => sprintf('Use "%s::replace()" instead.', $stringFunction),
-                'substr_replace'        => sprintf('Use "%s::replace()" instead.', $stringFunction),
-                'str_repeat'            => sprintf('Use "%s::repeat()" instead.', $stringFunction),
-                'strpos'                => sprintf('Use "%s::indexOf()" instead.', $stringFunction),
-                'mb_strpos'             => sprintf('Use "%s::indexOf()" instead.', $stringFunction),
-                'stripos'               => sprintf('Use "%s::ignoreCase()->indexOf()" instead.', $stringFunction),
-                'mb_stripos'            => sprintf('Use "%s::ignoreCase()->indexOf()" instead.', $stringFunction),
-                'strrpos'               => sprintf('Use "%s::indexOfLast()" instead.', $stringFunction),
-                'mb_strrpos'            => sprintf('Use "%s::indexOfLast()" instead.', $stringFunction),
-                'strripos'              => sprintf('Use "%s::ignoreCase()->indexOfLast()" instead.', $stringFunction),
-                'mb_strripos'           => sprintf('Use "%s::ignoreCase()->indexOfLast()" instead.', $stringFunction),
-                'strstr'                => sprintf('Use "%s::{after,before}()" instead.', $stringFunction),
-                'mb_strstr'             => sprintf('Use "%s::{after,before}()" instead.', $stringFunction),
-                'stristr'               => sprintf('Use "%s::ignoreCase()->{after,before}()" instead.', $stringFunction),
-                'mb_stristr'            => sprintf('Use "%s::ignoreCase()->{after,before}()" instead.', $stringFunction),
-                'strrchr'               => sprintf('Use "%s::afterLast()" instead.', $stringFunction),
-                'mb_strrchr'            => sprintf('Use "%s::afterLast()" instead.', $stringFunction),
-                'strrev'                => sprintf('Use "%s::reverse()" instead.', $stringFunction),
-                'strtr'                 => sprintf('Use "%s::replace()" instead.', $stringFunction),
-                'wordwrap'              => sprintf('Use "%s::wordwrap()" instead.', $stringFunction),
-                'mb_strwidth'           => sprintf('Use "%s::width()" instead.', $stringFunction),
-                'mb_strimwidth'         => sprintf('Use "%s::truncate()" instead.', $stringFunction),
-                'preg_match_all'        => sprintf('Use "%s::match()" instead.', $stringFunction),
-                'preg_match'            => sprintf('Use "%s::match()" instead.', $stringFunction),
-                'preg_replace_callback' => sprintf('Use "%s::replaceMatches()" instead.', $stringFunction),
-                'preg_replace'          => sprintf('Use "%s::replaceMatches()" instead.', $stringFunction),
+                'ucfirst'                     => sprintf('Use "%s::title()" instead.', $stringFunction),
+                'mb_ucfirst'                  => sprintf('Use "%s::title()" instead.', $stringFunction),
+                'ucwords'                     => sprintf('Use "%s::title()" instead.', $stringFunction),
+                'str_pad'                     => sprintf('Use "%s::{padBoth,padEnd,padStart}()" instead.', $stringFunction),
+                'mb_str_pad'                  => sprintf('Use "%s::{padBoth,padEnd,padStart}()" instead.', $stringFunction),
+                'trim'                        => sprintf('Use "%s::trim()" instead.', $stringFunction),
+                'mb_trim'                     => sprintf('Use "%s::trim()" instead.', $stringFunction),
+                'ltrim'                       => sprintf('Use "%s::trimStart()" instead.', $stringFunction),
+                'mb_ltrim'                    => sprintf('Use "%s::trimStart()" instead.', $stringFunction),
+                'rtrim'                       => sprintf('Use "%s::trimEnd()" instead.', $stringFunction),
+                'mb_rtrim'                    => sprintf('Use "%s::trimEnd()" instead.', $stringFunction),
+                'chop'                        => sprintf('Use "%s::trimEnd()" instead.', $stringFunction),
+                'str_split'                   => sprintf('Use "%s::chunk()" instead.', $stringFunction),
+                'mb_str_split'                => sprintf('Use "%s::chunk()" instead.', $stringFunction),
+                'chunk_split'                 => sprintf('Use "%s::chunk()" instead.', $stringFunction),
+                'mb_split'                    => sprintf('Use "%s::split()" instead.', $stringFunction),
+                'explode'                     => sprintf('Use "%s::split()" instead.', $stringFunction),
+                'implode'                     => sprintf('Use "%s::join()" instead.', $stringFunction),
+                'join'                        => sprintf('Use "%s::join()" instead.', $stringFunction),
+                'preg_split'                  => sprintf('Use "%s::split()" with a "PREG_SPLIT_*" flag instead.', $stringFunction),
+                'strlen'                      => sprintf('Use "%s::length()" instead.', $stringFunction),
+                'mb_strlen'                   => sprintf('Use "%s::length()" instead.', $stringFunction),
+                'iconv_strlen'                => sprintf('Use "%s::length()" instead.', $stringFunction),
+                'strtolower'                  => sprintf('Use "%s::lower()" instead.', $stringFunction),
+                'mb_strtolower'               => sprintf('Use "%s::lower()" instead.', $stringFunction),
+                'strtoupper'                  => sprintf('Use "%s::upper()" instead.', $stringFunction),
+                'mb_strtoupper'               => sprintf('Use "%s::upper()" instead.', $stringFunction),
+                'substr'                      => sprintf('Use "%s::slice()" instead.', $stringFunction),
+                'mb_substr'                   => sprintf('Use "%s::slice()" instead.', $stringFunction),
+                'iconv_substr'                => sprintf('Use "%s::slice()" instead.', $stringFunction),
+                'str_contains'                => sprintf('Use "%s::containsAny()" instead.', $stringFunction),
+                'str_starts_with'             => sprintf('Use "%s::startsWith()" instead.', $stringFunction),
+                'str_ends_with'               => sprintf('Use "%s::endsWith()" instead.', $stringFunction),
+                'str_replace'                 => sprintf('Use "%s::replace()" instead.', $stringFunction),
+                'str_ireplace'                => sprintf('Use "%s::replace()" instead.', $stringFunction),
+                'substr_replace'              => sprintf('Use "%s::replace()" instead.', $stringFunction),
+                'str_repeat'                  => sprintf('Use "%s::repeat()" instead.', $stringFunction),
+                'strpos'                      => sprintf('Use "%s::indexOf()" instead.', $stringFunction),
+                'mb_strpos'                   => sprintf('Use "%s::indexOf()" instead.', $stringFunction),
+                'iconv_strpos'                => sprintf('Use "%s::indexOf()" instead.', $stringFunction),
+                'stripos'                     => sprintf('Use "%s::ignoreCase()->indexOf()" instead.', $stringFunction),
+                'mb_stripos'                  => sprintf('Use "%s::ignoreCase()->indexOf()" instead.', $stringFunction),
+                'strrpos'                     => sprintf('Use "%s::indexOfLast()" instead.', $stringFunction),
+                'mb_strrpos'                  => sprintf('Use "%s::indexOfLast()" instead.', $stringFunction),
+                'iconv_strrpos'               => sprintf('Use "%s::indexOfLast()" instead.', $stringFunction),
+                'strripos'                    => sprintf('Use "%s::ignoreCase()->indexOfLast()" instead.', $stringFunction),
+                'mb_strripos'                 => sprintf('Use "%s::ignoreCase()->indexOfLast()" instead.', $stringFunction),
+                'strstr'                      => sprintf('Use "%s::{after,before}()" instead.', $stringFunction),
+                'mb_strstr'                   => sprintf('Use "%s::{after,before}()" instead.', $stringFunction),
+                'strchr'                      => sprintf('Use "%s::{after,before}()" instead.', $stringFunction),
+                'stristr'                     => sprintf('Use "%s::ignoreCase()->{after,before}()" instead.', $stringFunction),
+                'mb_stristr'                  => sprintf('Use "%s::ignoreCase()->{after,before}()" instead.', $stringFunction),
+                'strrchr'                     => sprintf('Use "%s::afterLast()" instead.', $stringFunction),
+                'mb_strrchr'                  => sprintf('Use "%s::afterLast()" instead.', $stringFunction),
+                'strrev'                      => sprintf('Use "%s::reverse()" instead.', $stringFunction),
+                'strtr'                       => sprintf('Use "%s::replace()" instead.', $stringFunction),
+                'wordwrap'                    => sprintf('Use "%s::wordwrap()" instead.', $stringFunction),
+                'mb_strwidth'                 => sprintf('Use "%s::width()" instead.', $stringFunction),
+                'mb_strimwidth'               => sprintf('Use "%s::truncate()" instead.', $stringFunction),
+                'preg_match_all'              => sprintf('Use "%s::match()" instead.', $stringFunction),
+                'preg_match'                  => sprintf('Use "%s::match()" instead.', $stringFunction),
+                'preg_replace_callback'       => sprintf('Use "%s::replaceMatches()" instead.', $stringFunction),
+                'preg_replace'                => sprintf('Use "%s::replaceMatches()" instead.', $stringFunction),
+                'preg_replace_callback_array' => sprintf('Use "%s::replaceMatches()" instead.', $stringFunction),
+                'preg_filter'                 => sprintf('Use "%s::replaceMatches()" instead.', $stringFunction),
+                'preg_grep'                   => sprintf('Use "array_filter()" with "%s::match()" instead.', $stringFunction),
+                'mb_ereg*'                    => sprintf('Use "%s::{match,replaceMatches}()" instead.', $stringFunction),
+                'grapheme_*'                  => sprintf('Use "%s" instead.', $stringFunction),
             ];
         }
 
@@ -2331,16 +2418,26 @@ final class PhpStan
             static fn (string $path): bool => Path::getDirectory(Str::toAbsolutePath($cwd, $path)) === $rootPath,
         ));
 
-        $directoryPaths = self::convertFilesToMinimalAnalysisPaths(array_values(array_diff($analyzedPaths, $rootFilePaths)));
+        $directoryPaths = array_diff($analyzedPaths, $rootFilePaths)
+            |> array_values(...)
+            |> self::convertFilesToMinimalAnalysisPaths(...);
 
-        $filePathsInDirectories = $directoryPaths === []
+        $pathsInDirectories = $directoryPaths === []
             ? []
-            : FileFinder::getFilePaths((new Finder())->in($directoryPaths), self::ANALYZED_FILE_EXTENSIONS);
+            : FileFinder::excludeIgnored(new Finder()->in($directoryPaths)->ignoreDotFiles(false))
+                ->filter(static fn (SymfonySplFileInfo $entry): bool => $entry->isLink() && $entry->isDir()
+                    ? !array_any(
+                        $analyzedPaths,
+                        static fn (string $path): bool => Str::startsWith($path, $entry->getPathname() . '/'),
+                    )
+                    : $entry->isFile() && in_array($entry->getExtension(), self::ANALYZED_FILE_EXTENSIONS, true))
+                |> iterator_to_array(...)
+                |> array_keys(...)
+        ;
 
-        $excludedPaths = self::convertFilesToMinimalExcludedPaths(
-            array_values(array_diff($filePathsInDirectories, $analyzedPaths)),
-            $analyzedPaths,
-        );
+        $excludedPaths = array_diff($pathsInDirectories, $analyzedPaths)
+            |> array_values(...)
+            |> (static fn (array $paths): array => self::convertFilesToMinimalExcludedPaths($paths, $analyzedPaths));
 
         return [
             'paths' => array_map(
@@ -2361,7 +2458,7 @@ final class PhpStan
      */
     private static function convertFilesToMinimalAnalysisPaths(array $files): array
     {
-        $parentPaths = array_map(
+        return array_map(
             static function (string $file): string {
                 $segments = Str::split($file, '/');
 
@@ -2370,18 +2467,16 @@ final class PhpStan
                 return Str::join($segments, '/');
             },
             $files,
-        );
-
-        $uniquePaths = array_values(array_filter(
-            array_unique($parentPaths),
-            static fn (string $path): bool => !Str::isEmpty($path),
-        ));
-
-        return array_values(array_filter($uniquePaths, static fn (string $path): bool => !array_any(
-            $uniquePaths,
-            static fn (string $ancestor): bool => $ancestor !== $path
-                && Str::startsWith($path, Str::trim($ancestor, '/', 'end') . '/'),
-        )));
+        )
+            |> array_unique(...)
+            |> (static fn (array $paths): array => array_filter($paths, static fn (string $path): bool => !Str::isEmpty($path)))
+            |> array_values(...)
+            |> (static fn (array $paths): array => array_filter($paths, static fn (string $path): bool => !array_any(
+                $paths,
+                static fn (string $ancestor): bool => $ancestor !== $path
+                    && Str::startsWith($path, Str::trim($ancestor, '/', 'end') . '/'),
+            )))
+            |> array_values(...);
     }
 
     /**
@@ -2392,15 +2487,19 @@ final class PhpStan
      */
     private static function convertFilesToMinimalExcludedPaths(array $excludedFiles, array $analyzedFiles): array
     {
-        $protectedDirectories = array_flip(array_merge([], ...array_map(self::getAncestorDirectories(...), $analyzedFiles)));
+        $protectedDirectories = array_map(self::getAncestorDirectories(...), $analyzedFiles)
+            |> (static fn (array $directories): array => array_merge([], ...$directories))
+            |> array_flip(...);
 
-        return array_values(array_unique(array_map(
+        return array_map(
             static fn (string $excludedFile): string => array_find(
                 self::getAncestorDirectories($excludedFile),
                 static fn (string $directory): bool => !isset($protectedDirectories[$directory]),
             ) ?: $excludedFile,
             $excludedFiles,
-        )));
+        )
+            |> array_unique(...)
+            |> array_values(...);
     }
 
     /**
@@ -2674,6 +2773,111 @@ final class PhpStan
     }
 
     /**
+     * @return list<string>
+     *
+     * @throws RuntimeException
+     */
+    private static function getExtensionIncludePaths(): array
+    {
+        if (!InstalledVersions::isInstalled('phpstan/extension-installer')) {
+            return [];
+        }
+
+        $ignoredExtensions = ComposerJson::forProjectUsingThisLibrary()->getIgnoredPhpStanExtensions();
+        $includePaths      = [];
+
+        foreach (InstalledVersions::getInstalledPackagesByType('phpstan-extension') as $extension) {
+            $installPath = InstalledVersions::getInstallPath($extension);
+
+            if ($installPath === null || in_array($extension, $ignoredExtensions, true)) {
+                continue;
+            }
+
+            foreach (ComposerJson::forPath($installPath . '/composer.json')->getPhpStanIncludes() as $includePath) {
+                $includePaths[] = Path::join($installPath, $includePath);
+            }
+        }
+
+        return $includePaths;
+    }
+
+    /**
+     * @param list<string> $configPaths
+     *
+     * @return list<string>
+     *
+     * @throws UnreachableException
+     */
+    private static function getConditionallyTaggedClasses(array $configPaths): array
+    {
+        $pendingConfigPaths         = $configPaths;
+        $visitedConfigPaths         = [];
+        $conditionallyTaggedClasses = [];
+
+        while (($configPath = array_shift($pendingConfigPaths)) !== null) {
+            if (Str::isEmpty($configPath) || Str::contains($configPath, '%')) {
+                continue;
+            }
+
+            $absoluteConfigPath = Path::canonicalize(Str::toAbsolutePath((getcwd() ?: '.') . '/', $configPath));
+
+            if (in_array($absoluteConfigPath, $visitedConfigPaths, true)) {
+                continue;
+            }
+
+            $visitedConfigPaths[]       = $absoluteConfigPath;
+            $configSections             = self::readConfigSections($absoluteConfigPath);
+            $conditionallyTaggedClasses = [...$conditionallyTaggedClasses, ...$configSections['conditionalTags']];
+
+            foreach ($configSections['includes'] as $includePath) {
+                if (!Str::isEmpty($includePath)) {
+                    $pendingConfigPaths[] = Path::canonicalize(Str::toAbsolutePath(Path::getDirectory($absoluteConfigPath) . '/', $includePath));
+                }
+            }
+        }
+
+        return $conditionallyTaggedClasses
+            |> array_unique(...)
+            |> array_values(...);
+    }
+
+    /**
+     * @return array{
+     *     conditionalTags: list<string>,
+     *     includes: list<string>,
+     * }
+     *
+     * @throws UnreachableException
+     */
+    private static function readConfigSections(string $configPath): array
+    {
+        if (Str::endsWith($configPath, '.php')) {
+            $config          = is_readable($configPath) ? require $configPath : null;
+            $conditionalTags = is_array($config) && is_array($config['conditionalTags'] ?? null) ? $config['conditionalTags'] : [];
+            $includePaths    = is_array($config) && is_array($config['includes'] ?? null) ? $config['includes'] : [];
+
+            return [
+                'conditionalTags' => array_keys($conditionalTags)
+                    |> (static fn (array $classes): array => array_filter($classes, is_string(...)))
+                    |> array_values(...),
+                'includes' => array_values(array_filter($includePaths, is_string(...))),
+            ];
+        }
+
+        $bodyBySectionName = [];
+
+        foreach (Str::matchAll((File::read($configPath) ?? '') . "\n", '/^(?<name>\w+):[\t ]*\n(?<body>(?:[\t ][^\n]*\n|\n)*)/m') as $sectionGroups) {
+            $sectionName                     = $sectionGroups['name'] ?? throw new UnreachableException('A NEON section has a name.');
+            $bodyBySectionName[$sectionName] = $sectionGroups['body'] ?? throw new UnreachableException('A NEON section has a body.');
+        }
+
+        return [
+            'conditionalTags' => array_column(Str::matchAll($bodyBySectionName['conditionalTags'] ?? '', '/^[\t ]+\\\?(?<class>[A-Z][\w\\\]*):[\t ]*$/m'), 'class'),
+            'includes'        => array_column(Str::matchAll($bodyBySectionName['includes'] ?? '', '/^[\t ]+-[\t ]+(?<path>\S+)/m'), 'path'),
+        ];
+    }
+
+    /**
      * @template TEntry
      *
      * @param array<array-key, TEntry> $existingEntries
@@ -2686,6 +2890,7 @@ final class PhpStan
         $uniqueEntries = [];
 
         foreach ([...array_values($existingEntries), ...array_values($additionalEntries)] as $entry) {
+            // @phpstan-ignore symplify.forbiddenFuncCall (Avoid using symfony/serializer here to keep package as lightweight as possible)
             $uniqueEntries[serialize($entry)] ??= $entry;
         }
 
@@ -2703,6 +2908,7 @@ final class PhpStan
 
         ksort($arguments);
 
+        // @phpstan-ignore symplify.forbiddenFuncCall (Avoid using symfony/serializer here to keep package as lightweight as possible)
         return $service['class'] . '|' . serialize($arguments);
     }
 

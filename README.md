@@ -46,8 +46,8 @@ _[☄️ Bug Reports / Feature Requests »][issues-url]_
 
 **@brnshkr/config** is a centralized, opinionated collection of shared configuration files,
 tooling, and workflows for JavaScript and PHP projects.
-It helps standardizing linting, formatting, static analysis, and development workflows across repositories
-— reducing setup time, preventing config drift, and improving code quality and consistency.
+It standardizes linting, formatting, static analysis, and development workflows across repositories.
+It reduces setup time, prevents config drift, and improves code quality and consistency.
 
 > ❗ **Note** ❗  
 > While you're more than welcome to use this in your own projects, the configurations are tailored specifically
@@ -57,28 +57,23 @@ It helps standardizing linting, formatting, static analysis, and development wor
 
 ## 📚 Documentation
 
-This README covers installation and usage. The full reference — custom rules, config builders, the Composer plugin,
-the shared [`Makefile`](https://github.com/brnshkr/config/blob/master/docs/Makefile.md), and the development setup
-— lives in [`./docs`](https://github.com/brnshkr/config/blob/master/docs), organized by stack and tool.
+This README covers installation and usage.
+The [docs](https://github.com/brnshkr/config/blob/master/docs) cover custom rules, config builders, the Composer plugin,
+the shared [`Makefile`](https://github.com/brnshkr/config/blob/master/docs/Makefile.md), and the development setup,
+organized by stack and tool.
 
 <p align="right"><a href="#top" title="Back to top">&nbsp;&nbsp;&nbsp;⬆&nbsp;&nbsp;&nbsp;</a></p>
 
 ## 🧰 Prerequisites
 
-<!-- omit in toc -->
-### JS
+The PHP side needs PHP and Composer, with the version and extensions [`composer.json`](./composer.json) requires.
+The JS side runs on Bun or Node.js with any package manager.
 
-- Node.js >= v24.15 or Bun >= v1.4 (Older versions may work, but are untested)
-- Any JavaScript package manager (Bun, Yarn, PNPM, NPM)
-
-<!-- omit in toc -->
-### PHP
-
-- PHP >= 8.3 (Older versions may work, but are untested)
-- Composer >= 2.9 (Older versions may work, but are untested)
-- PHP Extensions:
-  - `json`
-  - `mbstring`
+[@brnshkr/forge][forge-url] is optional.
+Its Docker images bring PHP, Composer, Bun, and every tool this package configures.
+The CI of @brnshkr/config runs on the same images, with the versions pinned in forge's [`.env`](https://github.com/brnshkr/forge/blob/HEAD/.env).
+To set up a library, a PHP app, or a Bun app, follow one of the
+[forge guides](https://github.com/brnshkr/forge/blob/HEAD/docs/guides).
 
 <p align="right"><a href="#top" title="Back to top">&nbsp;&nbsp;&nbsp;⬆&nbsp;&nbsp;&nbsp;</a></p>
 
@@ -92,7 +87,7 @@ bun a -D -E @brnshkr/config
 ```
 
 Any other JavaScript package manager works the same way,
-e.g. `yarn add -D -E @brnshkr/config`, `pnpm add -D -E @brnshkr/config` or `npm i -D -E @brnshkr/config`.
+e.g. `yarn add -D -E @brnshkr/config`, `pnpm add -D -E @brnshkr/config`, or `npm i -D -E @brnshkr/config`.
 
 Take a look at the `peerDependencies` in the [package.json](./package.json) file
 and install the ones you need for the modules you want to use.
@@ -228,6 +223,9 @@ hadolint --config ./conf/hadolint.dist.yaml ./Dockerfile
 
 # actionlint
 actionlint -config-file ./conf/actionlint.dist.yaml
+
+# ShellCheck
+shellcheck --rcfile ./conf/shellcheckrc.dist ./script.sh
 ```
 
 <!-- omit in toc -->
@@ -243,7 +241,7 @@ cp -v ./node_modules/@brnshkr/config/conf/Makefile.dist ./Makefile \
 
 When installed through Composer, the starter lives in `./vendor/brnshkr/config/conf/Makefile.dist` instead.  
 A target appears once the tool it runs is installed, so `make help` lists what your repository actually has,
-`make ci` runs all of it, and `make startup` writes the `.gitignore`, `.gitattributes` and editor files you are still missing.
+`make ci` runs all of it, and `make startup` writes the `.gitignore`, `.gitattributes`, and editor files you are still missing.
 The full reference is [`./docs/Makefile.md`](https://github.com/brnshkr/config/blob/master/docs/Makefile.md).
 
 These targets look for your configuration files in the `./conf` directory
@@ -266,6 +264,7 @@ and use the defaults of this package without one.
 | semgrep | — | `make semgrep` | `./conf/semgrep.dist.yaml` |
 | hadolint | — | `make hadolint` | `./conf/hadolint.dist.yaml` |
 | actionlint | — | `make actionlint` | `./conf/actionlint.dist.yaml` |
+| ShellCheck | — | `make shellcheck` | `./conf/shellcheckrc.dist` |
 
 When using the `./conf` directory it might be necessary to instruct your IDE to read these files correctly.  
 If you need a VS Code setup and have the specific [`extensions`](https://github.com/brnshkr/config/blob/master/.vscode/extensions.json)
@@ -319,7 +318,7 @@ Further details can be found in the [commitlint configuration](https://github.co
 
 ### ⚙️ Workflows
 
-See [./.github/workflows](https://github.com/brnshkr/config/blob/master/.github/workflows) for more information.
+See the [@brnshkr/forge workflows](https://github.com/brnshkr/forge/blob/HEAD/docs/github/index.md) for more information.
 
 <p align="right"><a href="#top" title="Back to top">&nbsp;&nbsp;&nbsp;⬆&nbsp;&nbsp;&nbsp;</a></p>
 
@@ -339,14 +338,14 @@ so a version change does not necessarily indicate a change in a specific package
 <!-- omit in toc -->
 ### Changes Considered as Breaking Changes
 
-- Version requirement changes of Node.js, Bun, PHP or Composer
+- Version requirement changes of Node.js, Bun, PHP, or Composer
 - Changes that might break existing userland configs
 
 <!-- omit in toc -->
 ### Changes Considered as Non-Breaking Changes
 
 - Changes regarding used rules and their options
-- Version updates, introduction or removal of dependencies
+- Version updates, introduction, or removal of dependencies
 - Updates of minimum required versions of optional dependencies
 
 <p align="right"><a href="#top" title="Back to top">&nbsp;&nbsp;&nbsp;⬆&nbsp;&nbsp;&nbsp;</a></p>
@@ -387,6 +386,7 @@ Distributed under the MIT License. See [LICENSE](./LICENSE) for more information
 <!-- https://www.markdownguide.org/basic-syntax/#reference-style-links -->
 
 [@brnshkr-organization-url]: https://github.com/brnshkr
+[forge-url]: https://github.com/brnshkr/forge
 
 [semver-2.0.0-url]: https://semver.org/#semantic-versioning-200
 [semver-2.0.0-shield-url]: https://img.shields.io/badge/semver-2.0.0-blue?label=🔖%20semver&style=flat-square&labelColor=%237f399d&color=%23a5097e

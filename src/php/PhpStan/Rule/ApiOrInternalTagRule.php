@@ -10,6 +10,7 @@ use Override;
 use PhpParser\Comment\Doc;
 use PhpParser\Node;
 use PhpParser\Node\Const_ as ConstNode;
+use PhpParser\Node\Stmt;
 use PhpParser\Node\Stmt\ClassLike;
 use PhpParser\Node\Stmt\Const_ as ConstStmt;
 use PhpParser\Node\Stmt\Function_;
@@ -89,9 +90,12 @@ final readonly class ApiOrInternalTagRule implements Rule
             return null;
         }
 
-        return self::buildRuleError(
+        return self::buildDocTagError(
             'Top-level `return` must carry either `@api` or `@internal` (either on the `return` statement or on the file).',
             $return->getStartLine(),
+            $return,
+            self::TAG_INTERNAL,
+            false,
         );
     }
 
@@ -124,6 +128,7 @@ final readonly class ApiOrInternalTagRule implements Rule
             self::getKindForClassLike($classLike),
             self::getClassLikeName($classLike),
             $classLike->getStartLine(),
+            $classLike,
         );
     }
 
@@ -139,7 +144,7 @@ final readonly class ApiOrInternalTagRule implements Rule
 
         return self::getEffectiveVisibilityTag($function->getDocComment(), $fileDoc) !== null
             ? null
-            : self::buildError(self::KIND_FUNCTION, $function->name->toString(), $function->getStartLine());
+            : self::buildError(self::KIND_FUNCTION, $function->name->toString(), $function->getStartLine(), $function);
     }
 
     /**
@@ -166,6 +171,7 @@ final readonly class ApiOrInternalTagRule implements Rule
                 self::KIND_CONSTANT,
                 $constNode->name->toString(),
                 $constNode->getStartLine(),
+                $constStmt,
             ),
             $constStmt->consts,
         ));
@@ -182,12 +188,12 @@ final readonly class ApiOrInternalTagRule implements Rule
     /**
      * @param self::KIND_* $kind
      */
-    private static function buildError(string $kind, string $name, int $line): IdentifierRuleError
+    private static function buildError(string $kind, string $name, int $line, Stmt $stmt): IdentifierRuleError
     {
-        return self::buildRuleError(sprintf(
+        return self::buildDocTagError(sprintf(
             '%s `%s` must carry either `@api` or `@internal`.',
             $kind,
             $name,
-        ), $line);
+        ), $line, $stmt, self::TAG_INTERNAL, false);
     }
 }

@@ -23,7 +23,6 @@ use function array_splice;
 use function array_values;
 use function class_exists;
 use function count;
-use function file_put_contents;
 use function is_dir;
 use function is_file;
 use function max;
@@ -142,12 +141,17 @@ final readonly class FencedCode
         }
 
         try {
-            // @phpstan-ignore symplify.forbiddenFuncCall (Avoid using symfony/filesystem here to keep package as lightweight as possible)
-            return file_put_contents($scratchFilePath, $contents) === false ? null : $callback($scratchDirectory);
+            try {
+                File::write($scratchFilePath, $contents);
+            } catch (RuntimeException) {
+                return null;
+            }
+
+            return $callback($scratchDirectory);
         } finally {
             if (is_file($scratchFilePath)) {
                 // @phpstan-ignore symplify.forbiddenFuncCall (Avoid using symfony/filesystem here to keep package as lightweight as possible)
-                unlink($scratchFilePath);
+                unlink($scratchFilePath); // nosemgrep: php.lang.security.unlink-use.unlink-use
             }
 
             // @phpstan-ignore symplify.forbiddenFuncCall (Avoid using symfony/filesystem here to keep package as lightweight as possible)

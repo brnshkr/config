@@ -30,10 +30,12 @@ final class VerbsTest extends TestCase
 
         self::assertStringContainsString('php-cs-fixer fix', $fix);
         self::assertStringNotContainsString('--dry-run', $fix);
-        self::assertStringNotContainsString('phpstan', $fix);
+        self::assertStringContainsString('phpstan analyze', $fix);
+        self::assertStringContainsString('--fix', $fix);
         self::assertStringNotContainsString('phpunit', $fix);
         self::assertStringContainsString('--dry-run', $check);
         self::assertStringContainsString('phpstan analyze', $check);
+        self::assertStringNotContainsString('--fix', $check);
         self::assertStringNotContainsString('phpunit', $check);
         self::assertStringContainsString('phpunit', $test);
         self::assertStringNotContainsString('php-cs-fixer', $test);
@@ -61,14 +63,14 @@ final class VerbsTest extends TestCase
         self::assertStringNotContainsString(" -v\n", $checking);
     }
 
-    public function testFixRunsRectorBeforePhpCsFixerEvenInParallel(): void
+    public function testFixRunsRectorThenPhpstanThenPhpCsFixerEvenInParallel(): void
     {
         $directory = __DIR__ . '/../Fixtures/Make/Verbs';
 
         foreach ([[], ['-j4']] as $flags) {
             $fix = $this->runMake([...$flags, 'fix'], directory: $directory);
 
-            self::assertMatchesRegularExpression('/rector done\n(?:.*\n)*php-cs-fixer fix/', $fix);
+            self::assertMatchesRegularExpression('/rector done\n(?:.*\n)*phpstan analyze [^\n]*--fix\n(?:.*\n)*php-cs-fixer fix/', $fix);
             self::assertStringNotContainsString('warning', $fix);
         }
     }
@@ -92,15 +94,51 @@ final class VerbsTest extends TestCase
         $fix       = $this->runMake(['fix'], directory: $directory);
         $ci        = $this->runMake(['ci'], directory: $directory);
         $single    = $this->runMake(['rector-dry-run'], directory: $directory);
+        $aggregate = $this->runMake(['ci', 'CI_TARGETS=aggregate'], directory: $directory);
 
         self::assertStringContainsString("[acme/verbs] Running `rector-dry-run`\nrector process", $check);
-        self::assertStringContainsString("[acme/verbs] Running `phpstan`\nphpstan analyze", $check);
+        self::assertStringContainsString("[acme/verbs] Running `phpstan-dry-run`\nphpstan analyze", $check);
         self::assertStringNotContainsString("Running `rector`\n", $check);
         self::assertStringContainsString("[acme/verbs] Running `rector`\nrector process", $fix);
         self::assertStringNotContainsString('Running `_', $fix);
         self::assertStringContainsString("[acme/verbs] Running `check`\n", $ci);
         self::assertStringContainsString("[acme/verbs] Running `test`\n", $ci);
         self::assertStringNotContainsString('Running', $single);
+        self::assertStringContainsString("[acme/verbs] Running `aggregate`\nphpstan analyze", $aggregate);
+        self::assertStringNotContainsString('Running `phpstan`', $aggregate);
+        self::assertStringNotContainsString('Running `rector-dry-run`', $aggregate);
+    }
+
+    public function testAVerbRunsItsTargetsInParallelUnderJobs(): void
+    {
+        $directory       = __DIR__ . '/../Fixtures/Make/Verbs';
+        $stagedDirectory = $this->getFixtureCopy($directory);
+        $filesystem      = new Filesystem();
+
+        $filesystem->dumpFile($stagedDirectory . '/.env', "APP_ENV=dev\n");
+        $filesystem->dumpFile($stagedDirectory . '/.env.production', '');
+
+        $check = $this->runMake(['-j2', 'check'], directory: $directory);
+        $test  = $this->runMake(['-j2', 'test'], directory: $directory);
+        $stage = $this->runMake(['-j2', 'production-check'], directory: $stagedDirectory);
+
+        self::assertStringNotContainsString('jobserver unavailable', $check);
+        self::assertStringNotContainsString('jobserver unavailable', $test);
+        self::assertStringNotContainsString('jobserver unavailable', $stage);
+    }
+
+    public function testADryRunAddsNoSummaryRow(): void
+    {
+        $directory   = $this->getFixtureCopy(__DIR__ . '/../Fixtures/Make/Verbs');
+        $summaryPath = $directory . '/summary.md';
+
+        $this->runMake(['-n', 'check', 'CI_SUMMARY_FILE=' . $summaryPath], directory: $directory);
+
+        self::assertFileDoesNotExist($summaryPath);
+
+        $this->runMake(['check', 'CI_SUMMARY_FILE=' . $summaryPath], directory: $directory);
+
+        self::assertStringContainsString('| `phpstan-dry-run` | ✅ |', new Filesystem()->readFile($summaryPath));
     }
 
     public function testAnAnnouncementCanBeRewordedOrSilenced(): void
@@ -109,7 +147,7 @@ final class VerbsTest extends TestCase
         $reworded  = $this->runMake(['check'], ['ANNOUNCEMENT' => '>>> %s'], $directory);
         $silenced  = $this->runMake(['check'], ['ANNOUNCEMENT' => ''], $directory);
 
-        self::assertStringContainsString("[acme/verbs] >>> phpstan\n", $reworded);
+        self::assertStringContainsString("[acme/verbs] >>> phpstan-dry-run\n", $reworded);
         self::assertStringNotContainsString('[acme/verbs]', $silenced);
     }
 
@@ -134,6 +172,7 @@ final class VerbsTest extends TestCase
         $this->runMake(
             ['check'],
             [
+                'CI_JOB_ID'         => '2',
                 'CI_SUMMARY_FILE'   => $summaryPath,
                 'GITHUB_REPOSITORY' => 'acme/verbs',
                 'GITHUB_RUN_ID'     => '1',
@@ -168,7 +207,7 @@ final class VerbsTest extends TestCase
             $check,
         );
 
-        self::assertMatchesRegularExpression('/Running `phpstan`\nphpstan analyze [^\n]*\nphpstan done/', $check);
+        self::assertMatchesRegularExpression('/Running `phpstan-dry-run`\nphpstan analyze [^\n]*\nphpstan done/', $check);
     }
 
     public function testFindingsAreCountedByTheIdentifierTheyCarry(): void
@@ -181,6 +220,23 @@ final class VerbsTest extends TestCase
         self::assertStringContainsString('1  acme.second  Second finding.', $pairs);
         self::assertStringContainsString('2  acme_second', $lists);
         self::assertStringNotContainsString('acme_second ', $lists);
+    }
+
+    public function testAListedRunPrintsOneRowPerFindingAndPerFixedFile(): void
+    {
+        $directory  = __DIR__ . '/../Fixtures/Make/Group';
+        $pairs      = $this->runMake(['group-pairs', '_GROUP_FORMAT=tsv'], directory: $directory, doExpectFailure: true);
+        $text       = $this->runMake(['group-text', '_GROUP_FORMAT=tsv'], directory: $directory, doExpectFailure: true);
+        $diffs      = $this->runMake(['group-diffs', '_GROUP_FORMAT=tsv'], directory: $directory, doExpectFailure: true);
+        $crash      = $this->runMake(['group-crash', '_GROUP_FORMAT=tsv'], directory: $directory, doExpectFailure: true);
+        $parseError = $this->runMake(['group-parse-error', '_GROUP_FORMAT=tsv'], directory: $directory, doExpectFailure: true);
+
+        self::assertStringContainsString("a.php\t\tSecond finding.\t\tacme.second\n", $pairs);
+        self::assertStringContainsString("a.ts\t3\tParsing error: Unexpected token.\t\tnone\n", $parseError);
+        self::assertStringContainsString("src/b.ts\t12\tObject is of type 'unknown'.\t\tTS2571\n", $text);
+        self::assertStringContainsString("a.php\t\t\t--- a.php\\n+++ a.php\\n-\\t\$x = \\\"a\\\";\\n+\\t\$x = 'a';\\n\tacme_first, acme_second\n", $diffs);
+        self::assertStringContainsString('crashed', $crash);
+        self::assertSame('', $this->runMake(['group-clean', '_GROUP_FORMAT=tsv'], directory: $directory));
     }
 
     public function testFindingsAreCountedByTheCodeACompilerPrints(): void
@@ -254,6 +310,14 @@ final class VerbsTest extends TestCase
 
         self::assertStringContainsString('2  acme/real  Real finding.', $eslint);
         self::assertStringNotContainsString('acme/suppressed', $eslint);
+    }
+
+    public function testAFindingWithoutARuleIsCountedAsNone(): void
+    {
+        $parseError = $this->runMake(['group-parse-error'], directory: __DIR__ . '/../Fixtures/Make/Group');
+
+        self::assertStringContainsString("1  none       Parsing error: Unexpected token.\n", $parseError);
+        self::assertStringContainsString("✘ 2 findings\n", $parseError);
     }
 
     public function testAMessageContainingBracesKeepsItsText(): void

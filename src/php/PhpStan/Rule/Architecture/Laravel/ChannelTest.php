@@ -23,7 +23,7 @@ use PHPat\Test\Builder\BuildStep;
  * ```php
  * use Brnshkr\Config\PhpStan;
  *
- * PhpStan::configurePhpAtTest(ChannelTest::class, ['root' => 'Acme']);
+ * PhpStan::configurePhpAtTest(ChannelTest::class, ['roots' => ['Acme']]);
  * ```
  */
 final readonly class ChannelTest

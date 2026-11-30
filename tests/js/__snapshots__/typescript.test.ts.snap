@@ -24,6 +24,7 @@ exports[`expected typescript config 1`] = `
         "verbatimModuleSyntax": true,
         "allowUnreachableCode": false,
         "allowUnusedLabels": false,
+        "exactOptionalPropertyTypes": true,
         "noFallthroughCasesInSwitch": true,
         "noImplicitOverride": true,
         "noImplicitReturns": true,
@@ -53,8 +54,7 @@ exports[`expected typescript config 1`] = `
     "exclude": [
         "./**/.cache/**",
         "./**/.changeset/**",
-        "./**/.git/objects/**",
-        "./**/.git/subtree-cache/**",
+        "./**/.git/**",
         "./**/.hg/store/**",
         "./**/.history/**",
         "./**/.idea/**",

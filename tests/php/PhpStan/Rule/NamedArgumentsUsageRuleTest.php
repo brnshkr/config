@@ -33,6 +33,14 @@ final class NamedArgumentsUsageRuleTest extends AbstractRuleTestCase
         );
     }
 
+    public function testTheFixRewritesPositionalArgumentsAsNamedOnes(): void
+    {
+        $this->fix(
+            __DIR__ . '/../../Fixtures/PhpStan/Rule/NamedArgumentsUsage/Fix.php',
+            __DIR__ . '/../../Fixtures/PhpStan/Rule/NamedArgumentsUsage/Fix.fixed.php',
+        );
+    }
+
     #[Override]
     protected function getErrorFormatter(): string
     {

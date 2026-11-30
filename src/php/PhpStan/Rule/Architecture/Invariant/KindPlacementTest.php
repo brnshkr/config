@@ -108,7 +108,7 @@ final readonly class KindPlacementTest
                 Selector::isTrait(),
                 Selector::Not(Selector::classname(self::buildNestedSegmentPattern($this->root, $segment), regex: true)),
             ))
-            ->because(sprintf('Traits must reside in a %s namespace.', $segment))
+            ->because(sprintf('Traits must reside in …\%s\*.', $segment))
         ;
     }
 }

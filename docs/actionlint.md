@@ -1,4 +1,4 @@
-# actionlint [🔍](../conf/actionlint.dist.yaml 'Go to source')
+# 🎬 actionlint [🔍](../conf/actionlint.dist.yaml 'Go to source')
 
 `./conf/actionlint.dist.yaml` is the @brnshkr actionlint configuration, ready to copy into a project.
 It accepts `RUNNER_IMAGE` as the only `vars.` name and no self-hosted runner label.
@@ -12,7 +12,7 @@ config-variables:
 ```
 
 `actionlint -config-file ./conf/actionlint.dist.yaml` reads the whole copy, which `make configs tools` writes.
-The shared Makefile passes it over every tracked workflow.
+The shared Makefile passes it over every workflow Git does not ignore.
 
 If your app image has no actionlint, add an `actionlint` service, its entrypoint cleared:
 

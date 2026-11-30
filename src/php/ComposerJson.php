@@ -21,8 +21,6 @@ use function array_merge;
 use function array_unique;
 use function array_values;
 use function dirname;
-use function file_get_contents;
-use function file_put_contents;
 use function getcwd;
 use function in_array;
 use function is_array;
@@ -80,7 +78,6 @@ final class ComposerJson
         'ext-tokenizer',
         'ext-xml',
         'ext-xmlwriter',
-        'helgesverre/toon',
         'matesofmate/composer-extension',
         'matesofmate/phpstan-extension',
         'matesofmate/phpunit-extension',
@@ -89,7 +86,6 @@ final class ComposerJson
         'phpunit/phpunit',
         'sebastian/diff',
         'spatie/phpunit-snapshot-assertions',
-        'symfony/ai-mate',
         'symfony/process',
     ];
 
@@ -223,7 +219,7 @@ final class ComposerJson
     public function getPackageName(): string
     {
         return (Str::split($this->getPackageFullName() ?? '', '/')[1] ?? '')
-            ?: throw new RuntimeException('Failed to read package name from composer.json file.');
+            ?: throw new RuntimeException('Package name not found in "composer.json".');
     }
 
     /**
@@ -234,7 +230,7 @@ final class ComposerJson
     public function getPackageOrganization(): string
     {
         return Str::split($this->getPackageFullName() ?? '', '/')[0]
-            ?: throw new RuntimeException('Failed to read package organization from composer.json file.');
+            ?: throw new RuntimeException('Package organization not found in "composer.json".');
     }
 
     /**
@@ -246,9 +242,19 @@ final class ComposerJson
     {
         $data = $this->read();
 
-        return isset($data['version']) && is_string($data['version']) && !Str::isEmpty($data['version'])
-            ? $data['version']
-            : throw new RuntimeException('Failed to read package version from composer.json file.');
+        if (isset($data['version']) && is_string($data['version']) && !Str::isEmpty($data['version'])) {
+            return $data['version'];
+        }
+
+        $packageFullName = $this->getPackageFullName();
+
+        $installedVersion = $packageFullName !== null && InstalledVersions::isInstalled($packageFullName)
+            ? InstalledVersions::getPrettyVersion($packageFullName)
+            : null;
+
+        return $installedVersion === null || Str::isEmpty($installedVersion)
+            ? '0.0.0-dev'
+            : $installedVersion;
     }
 
     /**
@@ -352,6 +358,7 @@ final class ComposerJson
         $directories = [];
 
         foreach ($this->readNamespaceMap('autoload-dev') as $relative) {
+            // @phpstan-ignore symplify.forbiddenFuncCall (Avoid using symfony/filesystem since this class is shared by all modules and not all of them rely on it)
             $absolute = realpath($this->getDirectory() . '/' . Str::trimSuffix($relative, '/'));
 
             if ($absolute !== false && is_dir($absolute)) {
@@ -382,6 +389,26 @@ final class ComposerJson
         $extra = $this->read()['extra'] ?? [];
 
         return is_array($extra) ? $extra : [];
+    }
+
+    /**
+     * @return list<non-empty-string>
+     *
+     * @throws RuntimeException
+     */
+    public function getPhpStanIncludes(): array
+    {
+        return $this->readExtraStrings('phpstan', 'includes');
+    }
+
+    /**
+     * @return list<non-empty-string>
+     *
+     * @throws RuntimeException
+     */
+    public function getIgnoredPhpStanExtensions(): array
+    {
+        return $this->readExtraStrings('phpstan/extension-installer', 'ignore');
     }
 
     /**
@@ -469,6 +496,7 @@ final class ComposerJson
 
             $directory = $vendorDirectory . '/' . $package;
 
+            // @phpstan-ignore symplify.forbiddenFuncCall (Avoid using symfony/filesystem since this class is shared by all modules and not all of them rely on it)
             $directories[$package] = realpath($directory) ?: $directory;
         }
 
@@ -510,7 +538,7 @@ final class ComposerJson
         }
 
         if (array_any($conflicts, static fn (mixed $package, mixed $version): bool => !is_string($package) || Str::isEmpty($package) || !is_string($version) || Str::isEmpty($version))) {
-            throw new RuntimeException('Expected conflicts to be an array of non-empty strings to non-empty strings.');
+            throw new RuntimeException('The conflicts must map non-empty strings to non-empty strings.');
         }
 
         /**
@@ -599,14 +627,15 @@ final class ComposerJson
             ->toString()
         ;
 
-        // @phpstan-ignore symplify.forbiddenFuncCall (Avoid using symfony/filesystem since this class is shared by all modules and not all of them rely on it)
-        if (file_put_contents($this->path, $data) === false) {
+        try {
+            File::write($this->path, $data);
+        } catch (RuntimeException $runtimeException) {
             $this->data = $previousData;
 
             throw new RuntimeException(sprintf(
                 'Failed to write composer.json content to file "%s".',
                 $this->path,
-            ));
+            ), (int) $runtimeException->getCode(), $runtimeException);
         }
 
         $this->data = null;
@@ -727,6 +756,20 @@ final class ComposerJson
             static fn (array $package): mixed => $package['name'] ?? null,
             $this->readInstalledPackages(),
         ));
+    }
+
+    /**
+     * @return list<non-empty-string>
+     *
+     * @throws RuntimeException
+     */
+    private function readExtraStrings(string $section, string $key): array
+    {
+        $settings = $this->getExtra()[$section] ?? null;
+
+        return is_array($settings) && is_array($settings[$key] ?? null)
+            ? self::toNonEmptyStrings($settings[$key])
+            : [];
     }
 
     /**
@@ -985,12 +1028,7 @@ final class ComposerJson
      */
     private function readJsonFile(string $path): array
     {
-        if (!is_file($path) || !is_readable($path)) {
-            return [];
-        }
-
-        // @phpstan-ignore symplify.forbiddenFuncCall (Avoid using symfony/filesystem since this class is shared by all modules and not all of them rely on it)
-        return $this->decodeJson(file_get_contents($path) ?: '[]', $path);
+        return $this->decodeJson(File::read($path) ?: '[]', $path);
     }
 
     /**

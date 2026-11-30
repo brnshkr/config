@@ -1,4 +1,4 @@
-# Makefile [🔍](../conf/Makefile 'Go to source')
+# 🛠️ Makefile [🔍](../conf/Makefile 'Go to source')
 
 A shared `Makefile` for both stacks. Include it and you get a target for every tool your project uses,
 a `make help` that lists them, and anything you type after a target is passed on to the tool.
@@ -20,13 +20,13 @@ In CI, where `CI` is set, an install fails on a lock file that no longer matches
 ## Usage
 
 ```sh
-make help                               # everything you can run, add v, vv or vvv for more
+make help                               # everything you can run, add v, vv, or vvv for more
 make help phpstan                       # only what belongs to phpstan
 make check                              # every linter and analyzer, without changing files
 make fix                                # every fixer, writing its fixes
 make test                               # every stack's tests
 make test-matrix                        # the tests once per TEST_MATRIX row
-make ci                                 # fix, then check, audit and test, failing at the end
+make ci                                 # fix, then check, audit, and test, failing at the end
 make phpstan src/User                   # anything after a target goes to the tool
 make phpunit -- --filter 'User|Email'   # flags go after --
 make -j check                           # runs the tools in parallel
@@ -37,8 +37,8 @@ An argument with a space in it has to go through `ARGS`: `make phpunit ARGS="--f
 
 ## Customizing
 
-Every tool has three variables: its command, its config and its flags,
-e.g. `PHP_STAN`, `PHP_STAN_CONFIG` and `PHP_STAN_FLAGS`.
+Every tool has three variables: its command, its config, and its flags,
+e.g. `PHP_STAN`, `PHP_STAN_CONFIG`, and `PHP_STAN_FLAGS`.
 `make help vvv` lists all variables and `make help resolve` shows their values.
 
 Set your own values above the `include` and append to the shipped ones below it:
@@ -73,12 +73,13 @@ Each tool reads `./conf/<tool>.dist.<ext>` if you have one, and the package's de
 which git ignores and which is read first.
 
 `make configs` also keeps a block between `###> brnshkr/config ###` markers up to date in files like
-`.gitignore`, `.editorconfig` and the VS Code settings. Everything outside that block is yours.
+`.gitignore`, `.editorconfig`, and the VS Code settings. Everything outside that block is yours.
 
 ## Containers
 
-If your project has a Compose file, the tools run in its `app` service. Set `APP_SERVICE` above the include
-to use another one, or leave it empty to run everything on your machine:
+If your project has a Compose file, the tools run in its `php-app` service, else its `bun-app` service,
+or in its `cli` service where there is neither. Set `APP_SERVICE` or `CLI_SERVICE` above the include
+to use another one, or leave `APP_SERVICE` empty to run everything on your machine:
 
 ```Makefile
 # ./Makefile
@@ -94,11 +95,12 @@ email-queue: #~~ lists queued emails
 	$(call run_in,worker) bin/console acme:email:queue
 ```
 
-The starter installs JavaScript in `JS_SERVICE`, which is `APP_SERVICE` unless you set it. Leave it empty
+The starter installs JavaScript in `JS_SERVICE`, which is the tools' service unless you set it. Leave it empty
 when your JavaScript tools run on your machine.
 
 `$(RUN)` runs a command where the tools run, `$(call run_in,<service>)` in another service.
-`make up`, `make down`, `make shell` and `make <service>-logs` manage the services.
+`make up`, `make down`, `make shell`, and `make <service>-logs` manage the services.
+A tool's own service, e.g. `SHELLCHECK_SERVICE`, gets no `-shell` or `-logs`. Its `-exec` runs a throwaway container.
 
 ## Test matrix
 
@@ -146,12 +148,47 @@ For a CI job per row, `make -s test-matrix-rows` prints the rows as a JSON list,
 
 ## Environment files
 
-Loaded the same way `symfony/dotenv` does: `.env`, `.env.local`, `.env.<APP_ENV>` and `.env.<APP_ENV>.local`.
+Loaded the same way `symfony/dotenv` does: `.env`, `.env.local`, `.env.<APP_ENV>`, and `.env.<APP_ENV>.local`.
 Later files win, and a real environment variable beats all of them.
-Before this package is installed, the starter reads them as plain `KEY=value` lines: quotes are stripped,
-and neither `${KEY:-default}` nor a `#` inside a value is understood.
-Every tracked `.env.<stage>` also gives you `<stage>-<target>`, so `make prod-check` runs `check` with `APP_ENV=prod`.
-With a `.env.test`, the tests always run with `APP_ENV=test`, whether you type `make test`, `make ci` or `make phpunit`.
+They set Make variables too:
+
+```ini
+# ./.env
+
+COLLISION_PREFIX="acme"
+```
+
+Your `Makefile` above the `include` and `./.local/Makefile` beat them.
+They never set `CONFIG_DIR`, `LOCAL_DIR`, `CACHE_DIR`, `VENDOR`, `PACKAGE`, `VERSION`, or `DOTENV*`.
+
+Every `.env.<stage>` also gives you `<stage>-<target>`, so `make prod-check` runs `check` with `APP_ENV=prod`.
+With a stage and a service both named `worker`, `make worker-build` runs `build` in the stage
+and `make worker-worker-build` builds the service.
+With a `.env.test`, the tests always run with `APP_ENV=test`, whether you type `make test`, `make ci`, or `make phpunit`.
+
+## Deploy
+
+A stage file that sets `DEPLOY_HOSTS` gives you [Forge's deploy](https://github.com/brnshkr/forge/blob/HEAD/docs/deploy/index.md)
+for that stage:
+
+```sh
+make production-deploy VERSION=1.2.3  # deploys a published version
+make production-deploy-rollback       # goes back one release
+```
+
+## Sites
+
+`make sites` writes the sites of [Forge's web server](https://github.com/brnshkr/forge/blob/HEAD/docs/images/web-server.md)
+from your stage files into `./conf/caddy/<stage>/`:
+
+```ini
+# ./.env.production
+
+CADDY_SITE_ADMIN="admin.example.com, www.admin.example.com"
+CADDY_SITE_ADMIN_HANDLER="reverse_proxy acme-admin:8080"
+```
+
+`admin.example.com` is served, and `www.admin.example.com` redirects to it.
 
 ## Changelog
 
@@ -164,3 +201,5 @@ make changelog write        # into ./changelog/<major>.x.md, keeping your own no
 make changelog notes        # as a release body, ending in the compare link
 make changelog write force  # rebuilds each section from git
 ```
+
+A first release, with no earlier tag, shows `CHANGELOG_INITIAL` instead of its commits. Set it empty to list them.

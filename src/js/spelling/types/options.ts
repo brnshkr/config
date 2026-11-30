@@ -1,5 +1,5 @@
 /**
- * @internal @brnshkr/config/spelling
+ * @internal @brnshkr/config
  */
 
 import type { Maybe } from '#shared/types/core.ts';
@@ -11,7 +11,12 @@ export interface SpellingSettings {
   britishSpellings: Record<string, string>;
   britishStems: string[];
   stemSuffixes: string[];
-  allowlist?: Record<string, string[]>;
+  allowlist: Record<string, string[]>;
+}
+
+export interface AllowlistMergeOptions {
+  shippedAllowlist: Record<string, string[]>;
+  declaredAllowlist: Record<string, string[]>;
 }
 
 export interface AllowedLiteral {

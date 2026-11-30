@@ -2,9 +2,10 @@
  * @internal @brnshkr/config/eslint
  */
 
+import { TYPESCRIPT_EXTENDED_RULES } from '#eslint/configs/javascript.ts';
 import { MAIN_SCOPES, SUB_SCOPES } from '#eslint/types/scopes.ts';
 import { buildConfigName, renameRules } from '#eslint/utils/config.ts';
-import { GLOB_SCRIPT_FILES, GLOB_TS } from '#eslint/utils/globs.ts';
+import { GLOB_SCRIPT_FILES, GLOB_TS, GLOB_TWIG_CLASS_BLOCKS } from '#eslint/utils/globs.ts';
 import { isModuleEnabled, MODULES, resolvePackages } from '#eslint/utils/module.ts';
 import { doesTsConfigExist, resolveTsConfigPath } from '#eslint/utils/tsconfig.ts';
 import { GLOB_MD } from '#shared/utils/globs.ts';
@@ -17,12 +18,17 @@ import type { Maybe } from '#shared/types/core.ts';
 
 const DEFAULT_TYPE_AWARE_IGNORES = [
   `${GLOB_MD}/**`,
+  GLOB_TWIG_CLASS_BLOCKS,
 ];
 
-export const getTypeAwareIgnores = (options?: Partial<TypescriptOptions>): string[] => [...new Set([
-  ...typeof options?.typeAware === 'object' ? (options.typeAware.ignores ?? []) : DEFAULT_TYPE_AWARE_IGNORES,
-  ...options?.ignores ?? [],
-])];
+export const getTypeAwareIgnores = (options?: Partial<TypescriptOptions>): string[] => [
+  ...new Set([
+    ...(typeof options?.typeAware === 'object'
+      ? (options.typeAware.ignores ?? [])
+      : DEFAULT_TYPE_AWARE_IGNORES),
+    ...(options?.ignores ?? []),
+  ]),
+];
 
 export const getTsEslintParserIfExists = async (): Promise<Maybe<TsEslintParser>> => {
   if (!isModuleEnabled(MODULES.typescript)) {
@@ -36,22 +42,31 @@ export const getTsEslintParserIfExists = async (): Promise<Maybe<TsEslintParser>
   return tsEslint?.parser;
 };
 
+type ResolvedTypeAwareOptions = TypeAwareOptions & Required<Pick<TypeAwareOptions, 'files' | 'ignores'>>;
+
 const resolveTypeAwareOptions = (
   resolvedOptions: TypescriptOptions,
   files: NonNullable<TypeAwareOptions['files']>,
-): TypeAwareOptions => {
+): ResolvedTypeAwareOptions => {
   const typeAwareOptions: TypeAwareOptions = typeof resolvedOptions.typeAware === 'object'
     ? resolvedOptions.typeAware
-    : {
-      tsconfig: typeof resolvedOptions.typeAware === 'string'
-        ? resolvedOptions.typeAware
-        : undefined,
-    };
+    : {};
 
-  typeAwareOptions.files = [...new Set([...(typeAwareOptions.files ?? []), ...files])];
-  typeAwareOptions.ignores = getTypeAwareIgnores(resolvedOptions);
-
-  return typeAwareOptions;
+  return {
+    ...typeAwareOptions,
+    ...(typeof resolvedOptions.typeAware === 'string'
+      ? {
+        tsconfig: resolvedOptions.typeAware,
+      }
+      : undefined),
+    files: [
+      ...new Set([
+        ...(typeAwareOptions.files ?? []),
+        ...files,
+      ]),
+    ],
+    ignores: getTypeAwareIgnores(resolvedOptions),
+  };
 };
 
 /**
@@ -64,10 +79,10 @@ const extractRelevantRules = (configs: TsEslintConfigArray, key: string): NonNul
     }
   }
 
-  throw new Error(`Expected key "${key}" to be contained in given config.`);
+  throw new Error(`Key "${key}" not found in config.`);
 };
 
-const getNamingConvention = (): NonNullable<Config['rules']>['ts/naming-convention'] => [
+const getNamingConvention = (): NonNullable<NonNullable<Config['rules']>['ts/naming-convention']> => [
   'error',
   {
     selector: 'default',
@@ -160,16 +175,21 @@ export const typescript = async (options?: Partial<TypescriptOptions>): Promise<
 
   const ignoredGlobs = resolvedOptions.ignores ?? [];
 
-  const files = [...new Set([
-    ...resolvedOptions.extraFileExtensions.map((extension) => `**/*.${extension}`),
-    ...resolvedOptions.files ?? GLOB_SCRIPT_FILES,
-  ])];
+  const files = [
+    ...new Set([
+      ...resolvedOptions.extraFileExtensions.map((extension) => `**/*.${extension}`),
+      ...(resolvedOptions.files ?? GLOB_SCRIPT_FILES),
+    ]),
+  ];
 
   const hasEnabledTypeAwareness = resolvedOptions.typeAware !== false;
 
-  const typeAwareOptions = hasEnabledTypeAwareness
+  const typeAwareOptions: ResolvedTypeAwareOptions = hasEnabledTypeAwareness
     ? resolveTypeAwareOptions(resolvedOptions, files)
-    : {};
+    : {
+      files,
+      ignores: ignoredGlobs,
+    };
 
   const createParserConfig = (isTypeAware: boolean): Config => ({
     name: buildConfigName(MAIN_SCOPES.TYPESCRIPT, `${SUB_SCOPES.PARSER}${isTypeAware ? '-type-aware' : ''}`),
@@ -215,30 +235,52 @@ export const typescript = async (options?: Partial<TypescriptOptions>): Promise<
           'ts/promise-function-async': 'error',
           'ts/prefer-readonly': 'error',
           'ts/require-array-sort-compare': 'error',
-          'ts/no-base-to-string': ['error', {
-            checkUnknown: true,
-          }],
-          'ts/no-floating-promises': ['error', {
-            checkThenables: true,
-          }],
-          'ts/no-unnecessary-condition': ['error', {
-            checkTypePredicates: true,
-          }],
-          'ts/only-throw-error': ['error', {
-            allowThrowingUnknown: false,
-          }],
-          'ts/prefer-nullish-coalescing': ['error', {
-            ignoreConditionalTests: false,
-          }],
+          'ts/no-unsafe-type-assertion': 'error',
+          'ts/no-base-to-string': [
+            'error',
+            {
+              checkUnknown: true,
+            },
+          ],
+          'ts/no-floating-promises': [
+            'error',
+            {
+              checkThenables: true,
+            },
+          ],
+          'ts/no-unnecessary-condition': [
+            'error',
+            {
+              checkTypePredicates: true,
+            },
+          ],
+          'ts/only-throw-error': [
+            'error',
+            {
+              allowThrowingUnknown: false,
+            },
+          ],
+          'ts/prefer-nullish-coalescing': [
+            'error',
+            {
+              ignoreConditionalTests: false,
+            },
+          ],
           'ts/return-await': ['error', 'in-try-catch'],
-          'ts/strict-boolean-expressions': ['error', {
-            allowNumber: false,
-            allowString: false,
-          }],
+          'ts/strict-boolean-expressions': [
+            'error',
+            {
+              allowNumber: false,
+              allowString: false,
+            },
+          ],
           'ts/strict-void-return': 'error',
-          'ts/switch-exhaustiveness-check': ['error', {
-            requireDefaultForNonUnion: true,
-          }],
+          'ts/switch-exhaustiveness-check': [
+            'error',
+            {
+              requireDefaultForNonUnion: true,
+            },
+          ],
         }
         : {
           ...extractRelevantRules(tsEslint.configs.recommended, 'recommended'),
@@ -256,26 +298,33 @@ export const typescript = async (options?: Partial<TypescriptOptions>): Promise<
             },
           ],
           'ts/consistent-type-imports': 'error',
-          'ts/member-ordering': ['error', {
-            default: [
-              'signature',
-              'call-signature',
-              ['public-field', 'public-accessor'],
-              ['protected-field', 'protected-accessor'],
-              ['private-field', 'private-accessor'],
-              ['#private-field', '#private-accessor'],
-              'static-initialization',
-              'constructor',
-              ['public-get', 'public-set', 'public-method'],
-              ['protected-get', 'protected-set', 'protected-method'],
-              ['private-get', 'private-set', 'private-method'],
-              ['#private-get', '#private-set', '#private-method'],
-            ],
-          }],
+          'ts/member-ordering': [
+            'error',
+            {
+              default: [
+                'signature',
+                'call-signature',
+                ['public-field', 'public-accessor'],
+                ['protected-field', 'protected-accessor'],
+                ['private-field', 'private-accessor'],
+                ['#private-field', '#private-accessor'],
+                'static-initialization',
+                'constructor',
+                ['public-get', 'public-set', 'public-method'],
+                ['protected-get', 'protected-set', 'protected-method'],
+                ['private-get', 'private-set', 'private-method'],
+                ['#private-get', '#private-set', '#private-method'],
+              ],
+            },
+          ],
           'ts/method-signature-style': 'error',
           'ts/no-import-type-side-effects': 'error',
           'no-redeclare': 'off',
           'ts/no-redeclare': 'error',
+          ...objectFromEntries(objectEntries(TYPESCRIPT_EXTENDED_RULES).flatMap(([name, entry]) => [
+            [name, <const>'off'],
+            [`ts/${name}`, entry],
+          ])),
           'ts/no-unnecessary-parameter-property-assignment': 'error',
           'no-unused-private-class-members': 'off',
           'ts/no-unused-private-class-members': 'error',
@@ -298,13 +347,17 @@ export const typescript = async (options?: Partial<TypescriptOptions>): Promise<
       },
     },
     createParserConfig(false),
-    hasEnabledTypeAwareness ? createParserConfig(true) : undefined,
+    hasEnabledTypeAwareness
+      ? createParserConfig(true)
+      : undefined,
     createRulesConfig(false),
-    hasEnabledTypeAwareness ? createRulesConfig(true) : undefined,
+    hasEnabledTypeAwareness
+      ? createRulesConfig(true)
+      : undefined,
     {
       name: buildConfigName(MAIN_SCOPES.TYPESCRIPT, `${SUB_SCOPES.RULES}-typescript`),
       files: [GLOB_TS],
-      ignores: typeAwareOptions.ignores ?? ignoredGlobs,
+      ignores: typeAwareOptions.ignores,
       rules: {
         ...coreRulesCoveredByTypescript,
         'ts/explicit-function-return-type': 'error',

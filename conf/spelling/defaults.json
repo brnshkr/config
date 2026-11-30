@@ -24,10 +24,20 @@
     "Makefile"
   ],
   "ignorePatterns": [
+    "(^|/)\\.agents/skills/",
+    "(^|/)\\.yarn/releases/",
     "(^|/)__generated__/",
     "(^|/)__snapshots__/",
     "(^|/)tests/(.*/)?[Ff]ixtures?/"
   ],
+  "allowlist": {
+    "*": [
+      "labelledby"
+    ],
+    ".github/**": [
+      "cancelled()"
+    ]
+  },
   "britishSpellings": {
     "acknowledgement": "acknowledgment",
     "ageing": "aging",

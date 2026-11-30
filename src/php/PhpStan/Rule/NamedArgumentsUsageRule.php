@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Brnshkr\Config\PhpStan\Rule;
 
+use Brnshkr\Config\PhpStan\Reflection;
 use Brnshkr\Config\PhpStan\Rule\Trait\RuleTrait;
 use Brnshkr\Config\Tests\PhpStan\Rule\NamedArgumentsUsageRuleTest;
 use Override;
@@ -19,10 +20,10 @@ use PHPStan\Reflection\ClassReflection;
 use PHPStan\Reflection\ReflectionProvider;
 use PHPStan\Rules\IdentifierRuleError;
 use PHPStan\Rules\Rule;
+use PHPStan\Rules\RuleErrorBuilder;
 use ReflectionException;
 
 use function array_any;
-use function array_values;
 use function sprintf;
 
 /**
@@ -81,82 +82,120 @@ final readonly class NamedArgumentsUsageRule implements Rule
             return [];
         }
 
-        $target = match (true) {
-            $node instanceof New_       => $this->resolveNew($node, $scope),
-            $node instanceof StaticCall => $this->resolveStaticCall($node, $scope),
-            default                     => $this->resolveMethodCall($node, $scope),
+        $methodName = match (true) {
+            $node instanceof New_                  => '__construct',
+            $node->name instanceof Node\Identifier => $node->name->toString(),
+            default                                => null,
         };
 
-        if ($target === null || !self::hasPositionalArgument(array_values($node->getArgs()))) {
+        $arguments = Reflection::getArguments($node);
+
+        if ($methodName === null || !self::hasPositionalArgument($arguments)) {
             return [];
         }
 
-        return [self::buildRuleError(self::getPositionalArgumentMessage($target), $node->getStartLine())];
+        $classReflection = $node instanceof MethodCall
+            ? $this->resolveCalledClass($node, $scope, $methodName)
+            : $this->resolveNamedClass($node->class, $scope, $methodName);
+
+        if (!$classReflection instanceof ClassReflection) {
+            return [];
+        }
+
+        $ruleErrorBuilder = RuleErrorBuilder::message(self::getPositionalArgumentMessage(
+            sprintf('%s::%s()', $classReflection->getName(), $methodName),
+        ))
+            ->identifier(self::getIdentifier())
+            ->line($node->getStartLine())
+        ;
+
+        $parameterNameByPosition = self::getParameterNameByPosition($classReflection, $methodName, $arguments);
+
+        if ($parameterNameByPosition !== null) {
+            $ruleErrorBuilder->fixNode($node, static function (New_|StaticCall|MethodCall $call) use ($parameterNameByPosition): New_|StaticCall|MethodCall {
+                foreach ($call->args as $position => $argument) {
+                    if ($argument instanceof Arg && isset($parameterNameByPosition[$position])) {
+                        $call->args[$position] = new Arg($argument->value, $argument->byRef, $argument->unpack, [], new Node\Identifier($parameterNameByPosition[$position]));
+                    }
+                }
+
+                return $call;
+            });
+        }
+
+        return [$ruleErrorBuilder->build()];
     }
 
     /**
-     * @return ?non-empty-string
-     *
      * @throws ReflectionException
      */
-    private function resolveNew(New_ $new, Scope $scope): ?string
+    private function resolveNamedClass(Node $class, Scope $scope, string $methodName): ?ClassReflection
     {
-        if (!$new->class instanceof Name) {
+        if (!$class instanceof Name) {
             return null;
         }
 
-        $classReflection = $this->findClass($scope->resolveName($new->class));
+        $classReflection = $this->findClass($scope->resolveName($class));
 
         return $classReflection instanceof ClassReflection
-            && self::requiresNamedArguments($classReflection, '__construct')
-            && self::isCallerBound($classReflection, $scope, '__construct')
-            ? sprintf('%s::__construct()', $classReflection->getName())
+            && self::requiresNamedArguments($classReflection, $methodName)
+            && self::isCallerBound($classReflection, $scope, $methodName)
+            ? $classReflection
             : null;
     }
 
     /**
-     * @return ?non-empty-string
-     *
      * @throws ReflectionException
      */
-    private function resolveStaticCall(StaticCall $staticCall, Scope $scope): ?string
+    private function resolveCalledClass(MethodCall $methodCall, Scope $scope, string $methodName): ?ClassReflection
     {
-        if (!$staticCall->class instanceof Name || !$staticCall->name instanceof Node\Identifier) {
-            return null;
-        }
-
-        $classReflection = $this->findClass($scope->resolveName($staticCall->class));
-
-        return $classReflection instanceof ClassReflection
-            && self::requiresNamedArguments($classReflection, $staticCall->name->toString())
-            && self::isCallerBound($classReflection, $scope, $staticCall->name->toString())
-            ? sprintf('%s::%s()', $classReflection->getName(), $staticCall->name->toString())
-            : null;
-    }
-
-    /**
-     * @return ?non-empty-string
-     *
-     * @throws ReflectionException
-     */
-    private function resolveMethodCall(MethodCall $methodCall, Scope $scope): ?string
-    {
-        if (!$methodCall->name instanceof Node\Identifier) {
-            return null;
-        }
-
         foreach ($scope->getType($methodCall->var)->getObjectClassNames() as $className) {
             $classReflection = $this->findClass($className);
 
             if ($classReflection instanceof ClassReflection
-                && self::requiresNamedArguments($classReflection, $methodCall->name->toString())
-                && self::isCallerBound($classReflection, $scope, $methodCall->name->toString())
+                && self::requiresNamedArguments($classReflection, $methodName)
+                && self::isCallerBound($classReflection, $scope, $methodName)
             ) {
-                return sprintf('%s::%s()', $classReflection->getName(), $methodCall->name->toString());
+                return $classReflection;
             }
         }
 
         return null;
+    }
+
+    /**
+     * @param array<array-key, Arg> $arguments
+     *
+     * @return ?array<array-key, string>
+     *
+     * @throws ReflectionException
+     */
+    private static function getParameterNameByPosition(ClassReflection $classReflection, string $methodName, array $arguments): ?array
+    {
+        $nativeReflection = $classReflection->getNativeReflection();
+
+        if (!$nativeReflection->hasMethod($methodName)) {
+            return null;
+        }
+
+        $parameters              = $nativeReflection->getMethod($methodName)->getParameters();
+        $parameterNameByPosition = [];
+
+        foreach ($arguments as $position => $argument) {
+            if ($argument->name instanceof Node\Identifier) {
+                continue;
+            }
+
+            $parameter = $parameters[$position] ?? null;
+
+            if ($argument->unpack || $parameter === null || $parameter->isVariadic()) {
+                return null;
+            }
+
+            $parameterNameByPosition[$position] = $parameter->getName();
+        }
+
+        return $parameterNameByPosition;
     }
 
     /**
@@ -189,7 +228,7 @@ final readonly class NamedArgumentsUsageRule implements Rule
     }
 
     /**
-     * @param list<Arg> $arguments
+     * @param array<array-key, Arg> $arguments
      */
     private static function hasPositionalArgument(array $arguments): bool
     {

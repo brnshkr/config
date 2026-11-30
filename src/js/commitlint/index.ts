@@ -9,8 +9,8 @@ import type { ResolvedOptions, UserOptions } from '#commitlint/types/options.ts'
 /**
  * Build the `@brnshkr` commitlint config object.
  *
- * Every preset is optional and enabled only when it is installed, so a project gets the organization's rules
- * whether or not it has the conventional preset.
+ * Every preset is optional and enabled only when it is installed.
+ * A project gets the organization's rules whether or not it has the conventional preset.
  *
  * @api
  *
@@ -30,7 +30,13 @@ import type { ResolvedOptions, UserOptions } from '#commitlint/types/options.ts'
  *
  * getConfig({
  *   conventional: false,
- *   rules: { 'scope-min-length': [2, 'always', 3] },
+ *   rules: {
+ *     'scope-min-length': [
+ *       2,
+ *       'always',
+ *       3,
+ *     ],
+ *   },
  * });
  * ```
  */
@@ -41,12 +47,14 @@ export const getConfig = (
   const resolvedOptions = <const>{
     conventional: isModuleEnabledByDefault(MODULES.conventional),
     functions: isModuleEnabledByDefault(MODULES.functions),
+    spelling: isModuleEnabledByDefault(MODULES.spelling),
     tense: isModuleEnabledByDefault(MODULES.tense),
     ...optionsAndGlobalConfig,
   } satisfies ResolvedOptions;
 
   setModuleEnabled(MODULES.conventional, resolvedOptions.conventional);
   setModuleEnabled(MODULES.functions, resolvedOptions.functions);
+  setModuleEnabled(MODULES.spelling, resolvedOptions.spelling);
   setModuleEnabled(MODULES.tense, resolvedOptions.tense !== false);
 
   const config: Config = {};
@@ -59,6 +67,10 @@ export const getConfig = (
 
   if (isModuleEnabled(MODULES.functions)) {
     includeConfigs(config, configs.functions());
+  }
+
+  if (isModuleEnabled(MODULES.spelling)) {
+    includeConfigs(config, configs.spelling());
   }
 
   if (isModuleEnabled(MODULES.tense)) {

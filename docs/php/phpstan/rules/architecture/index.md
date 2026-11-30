@@ -1,4 +1,4 @@
-# Architecture presets
+# 📐 Architecture presets [🔍](../../../../../src/php/PhpStan/Rule/Architecture/Architecture.php 'Go to source')
 
 The architecture presets are built on [PHPat](https://github.com/carlosas/phpat) and ship as factory methods
 on the `Architecture` class. Each returns a list of rule services for `addArchitecture()`, which also accepts
@@ -46,7 +46,7 @@ return PhpStan::getBuilder()
 ;
 ```
 
-Presets, single rules and lists of either are all accepted, at any nesting.
+Presets, single rules, and lists of either are all accepted, at any nesting.
 
 Registering the same rule class twice with different arguments is an error rather than a silent loss:
 PHPat keeps one instance per test class and would drop the second. A rule that applies to several namespaces

@@ -1,0 +1,6 @@
+@import 'tailwindcss' source(none);
+@import './theme.css';
+
+@theme {
+  --color-brand-500: oklch(55% 0.2 240deg);
+}

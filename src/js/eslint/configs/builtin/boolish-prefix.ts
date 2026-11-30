@@ -12,7 +12,7 @@ import {
   hasExternalUpstreamMember,
   resolveReturnType,
   TYPE_CLASSIFICATIONS,
-} from '#eslint/utils/boolish-classification.ts';
+} from '#eslint/utils/boolish/classification.ts';
 
 import {
   getPrefixesForKind,
@@ -24,12 +24,14 @@ import {
   KIND_PARAMETER,
   KIND_PROPERTY,
   KIND_VARIABLE,
-} from '#eslint/utils/boolish-prefixes.ts';
+} from '#eslint/utils/boolish/prefixes.ts';
 
-import type { ParserServicesWithTypeInformation, TSESLint, TSESTree } from '@typescript-eslint/utils';
+import { getTypeInformation, toTypeScriptContext } from '#eslint/utils/rule/context.ts';
+
+import type { ParserServicesWithTypeInformation, TSESTree } from '@typescript-eslint/utils';
 import type ts from 'typescript';
 import type { RuleDefinition } from '#eslint/configs/builtin/index.ts';
-import type { TypeClassification } from '#eslint/utils/boolish-classification.ts';
+import type { TypeClassification } from '#eslint/utils/boolish/classification.ts';
 import type { Maybe } from '#shared/types/core.ts';
 
 export const MESSAGE_ID_MISSING_PREFIX = 'missingPrefix';
@@ -40,11 +42,6 @@ const CLASS_MEMBER_NODES = new Set([
   'PropertyDefinition',
   'TSAbstractMethodDefinition',
   'TSAbstractPropertyDefinition',
-]);
-
-const CALLABLE_INITIALIZERS = new Set([
-  'ArrowFunctionExpression',
-  'FunctionExpression',
 ]);
 
 const RETURN_OWNER_NODES = new Set([
@@ -105,7 +102,9 @@ interface RuleContext {
 /* eslint-disable ts/no-unsafe-enum-comparison -- Avoid an explicit dependency on typescript-eslint's enum throughout this module */
 
 const resolveNameNode = (node: TSESTree.Node): Maybe<NameNode> => (
-  (node.type === 'Identifier' || node.type === 'PrivateIdentifier') ? node : undefined
+  (node.type === 'Identifier' || node.type === 'PrivateIdentifier')
+    ? node
+    : undefined
 );
 
 const isSetterMember = (node: ClassMemberNode): boolean => {
@@ -116,20 +115,21 @@ const isSetterMember = (node: ClassMemberNode): boolean => {
   return node.kind === 'set';
 };
 
+const isClassMember = (node: TSESTree.Node): node is ClassMemberNode => CLASS_MEMBER_NODES.has(node.type);
+
 const isSkippedMember = (ruleContext: RuleContext, node: TSESTree.Node): boolean => {
-  if (!CLASS_MEMBER_NODES.has(node.type)) {
+  if (!isClassMember(node)) {
     return false;
   }
 
-  const member = <ClassMemberNode>node;
-  const nameNode = resolveNameNode(member.key);
+  const nameNode = resolveNameNode(node.key);
 
-  if (nameNode === undefined || isSetterMember(member)) {
+  if (nameNode === undefined || isSetterMember(node)) {
     return true;
   }
 
   return ruleContext.services !== undefined
-    && hasExternalUpstreamMember(ruleContext.services, member.parent.parent, nameNode.name);
+    && hasExternalUpstreamMember(ruleContext.services, node.parent.parent, nameNode.name);
 };
 
 const findEnclosingCallable = (node: TSESTree.Node): Maybe<TSESTree.Node> => {
@@ -166,8 +166,10 @@ const resolveSyntacticCallable = (
     return annotation;
   }
 
-  return CALLABLE_INITIALIZERS.has(target.initializer?.type ?? '')
-    ? <TSESTree.ArrowFunctionExpression>target.initializer
+  const { initializer } = target;
+
+  return (initializer?.type === 'ArrowFunctionExpression' || initializer?.type === 'FunctionExpression')
+    ? initializer
     : undefined;
 };
 
@@ -264,11 +266,15 @@ const checkParameters = (ruleContext: RuleContext, node: CallableNode): void => 
       checkTarget(ruleContext, {
         nameNode,
         // eslint-disable-next-line ts/no-unsafe-enum-comparison -- Avoid an explicit dependency on typescript-eslint's enum
-        valueKind: parameter.type === 'TSParameterProperty' ? KIND_PROPERTY : KIND_PARAMETER,
+        valueKind: parameter.type === 'TSParameterProperty'
+          ? KIND_PROPERTY
+          : KIND_PARAMETER,
         callableKind: KIND_FUNCTION,
         typeAnnotation: nameNode.typeAnnotation,
         // eslint-disable-next-line ts/no-unsafe-enum-comparison -- Avoid an explicit dependency on typescript-eslint's enum
-        initializer: parameter.type === 'AssignmentPattern' ? parameter.right : undefined,
+        initializer: parameter.type === 'AssignmentPattern'
+          ? parameter.right
+          : undefined,
       });
     }
   }
@@ -299,22 +305,28 @@ const checkClassMember = (ruleContext: RuleContext, node: ClassMemberNode): void
     checkTarget(ruleContext, {
       nameNode,
       valueKind: KIND_PROPERTY,
-      callableKind: node.kind === 'get' ? KIND_PROPERTY : KIND_METHOD,
+      callableKind: node.kind === 'get'
+        ? KIND_PROPERTY
+        : KIND_METHOD,
       callable: node.value,
     });
   }
 };
 
 const collectReturnClassification = (ruleContext: RuleContext, node: TSESTree.ReturnStatement): void => {
-  const callable = ruleContext.services === undefined ? findEnclosingCallable(node) : undefined;
+  const callable = ruleContext.services === undefined
+    ? findEnclosingCallable(node)
+    : undefined;
 
   if (callable === undefined) {
     return;
   }
 
   ruleContext.returnClassifications.set(callable, [
-    ...ruleContext.returnClassifications.get(callable) ?? [],
-    node.argument ? classifyExpression(node.argument) : TYPE_CLASSIFICATIONS.NON_BOOL,
+    ...(ruleContext.returnClassifications.get(callable) ?? []),
+    node.argument
+      ? classifyExpression(node.argument)
+      : TYPE_CLASSIFICATIONS.NON_BOOL,
   ]);
 };
 
@@ -408,9 +420,7 @@ export const boolishPrefixRule = <const>{
     },
   },
   create: (context) => {
-    const { parserServices } = <TSESLint.SourceCode><unknown>context.sourceCode;
-    const services = <Maybe<ParserServicesWithTypeInformation>><unknown>parserServices;
-    const program = services?.program;
+    const services = getTypeInformation(toTypeScriptContext(context).sourceCode);
 
     return buildVisitors(<const>{
       report: (nameNode, messageId, data) => {
@@ -420,8 +430,8 @@ export const boolishPrefixRule = <const>{
           data,
         });
       },
-      services: program === undefined ? undefined : services,
-      checker: program?.getTypeChecker(),
+      services,
+      checker: services?.program.getTypeChecker(),
       returnClassifications: new Map(),
     } satisfies RuleContext);
   },

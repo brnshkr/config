@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Brnshkr\Config\Composer\Command;
 
+use Brnshkr\Config\File;
 use Brnshkr\Config\Json;
 use Brnshkr\Config\Module;
 use Brnshkr\Config\ProjectDirectory;
@@ -18,7 +19,6 @@ use ReflectionClass;
 use RuntimeException;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputOption;
-use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Finder\Finder;
 use TwigCsFixer\Config\Config as TwigCsFixerConfig;
 use TwigCsFixer\Ruleset\Ruleset;
@@ -28,6 +28,7 @@ use function array_keys;
 use function array_map;
 use function get_debug_type;
 use function is_array;
+use function is_file;
 use function is_iterable;
 use function is_object;
 use function is_readable;
@@ -36,12 +37,10 @@ use function max;
 use function sprintf;
 
 /**
- * @internal Brnshkr\Config\Composer
+ * @internal Brnshkr\Config
  */
 final class PrintModuleConfigCommand extends AbstractCommand
 {
-    private Filesystem $filesystem;
-
     private ?string $outputFilePath = null;
 
     private bool $isForceEnabled = false;
@@ -50,12 +49,6 @@ final class PrintModuleConfigCommand extends AbstractCommand
     protected function getDescriptionTemplate(): string
     {
         return 'Prints the resolved configuration as JSON for any supported {{ package_full_name }} module';
-    }
-
-    #[Override]
-    protected function wrappedInitialize(): void
-    {
-        $this->filesystem = new Filesystem();
     }
 
     /**
@@ -106,7 +99,7 @@ final class PrintModuleConfigCommand extends AbstractCommand
         $resolvedPath = $path ?? self::getDefaultConfigFile($module);
         $absolutePath = Str::toAbsolutePath($this->getCwd() . '/', $resolvedPath);
 
-        if (!$this->filesystem->exists($absolutePath)) {
+        if (!is_file($absolutePath)) {
             throw new RuntimeException(sprintf(
                 'Config file "%s" does not exist.',
                 $absolutePath,
@@ -151,12 +144,7 @@ final class PrintModuleConfigCommand extends AbstractCommand
      */
     private static function getDefaultConfigFile(Module $module): string
     {
-        return ProjectDirectory::getConfig() . '/' . match ($module) {
-            Module::PhpCsFixer  => 'php-cs-fixer.dist.php',
-            Module::PhpStan     => 'phpstan.dist.php',
-            Module::Rector      => 'rector.dist.php',
-            Module::TwigCsFixer => 'twig-cs-fixer.dist.php',
-        };
+        return ProjectDirectory::getConfig() . '/' . $module->getConfigFileName();
     }
 
     /**
@@ -321,7 +309,7 @@ final class PrintModuleConfigCommand extends AbstractCommand
             return;
         }
 
-        $doOverwrite = !$this->filesystem->exists($this->outputFilePath)
+        $doOverwrite = !is_file($this->outputFilePath)
             || $this->isForceEnabled
             || $this->console->isConfirmed(sprintf(
                 'File "%s" already exists. Do you want to overwrite it?',
@@ -329,7 +317,7 @@ final class PrintModuleConfigCommand extends AbstractCommand
             ));
 
         if ($doOverwrite) {
-            $this->filesystem->dumpFile($this->outputFilePath, $json);
+            File::write($this->outputFilePath, $json);
             $this->console->writeInfo(sprintf('Dumped config to "%s".', $this->outputFilePath));
         }
     }
