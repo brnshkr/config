@@ -68,6 +68,12 @@ export const getAnyDescriptorAtRules = (
   .filter(([, { hasAnyDescriptor }]) => hasAnyDescriptor === true)
   .map(([name]) => name);
 
+export const getDeclarationBlockAtRules = (
+  dialect: Maybe<CssDialect>,
+): string[] => objectEntries(dialect?.atRules ?? {})
+  .filter(([, { isDeclarationBlock }]) => isDeclarationBlock === true)
+  .map(([name]) => name);
+
 export const getScopingRootAtRules = (
   dialect: Maybe<CssDialect>,
 ): string[] => objectEntries(dialect?.atRules ?? {})

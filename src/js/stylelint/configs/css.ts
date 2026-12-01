@@ -2,7 +2,7 @@
  * @internal @brnshkr/config/stylelint
  */
 
-import { getScopingRootAtRules, mergeDialects } from '#shared/utils/dialect.ts';
+import { getDeclarationBlockAtRules, getScopingRootAtRules, mergeDialects } from '#shared/utils/dialect.ts';
 import { objectEntries, objectFromEntries, objectKeys } from '#shared/utils/object.ts';
 import { TAILWIND_DIALECT } from '#shared/utils/tailwind.ts';
 
@@ -29,6 +29,7 @@ export const css = (projectDialect: Partial<CssDialect>): Config[] => {
   ]);
 
   const scopingRootAtRules = getScopingRootAtRules(dialect);
+  const declarationBlockAtRules = getDeclarationBlockAtRules(dialect);
 
   const functionNames = objectKeys(dialect.functions).map(
     (functionName) => functionName.replace('()', ''),
@@ -124,6 +125,21 @@ export const css = (projectDialect: Partial<CssDialect>): Config[] => {
               {
                 ignoreAtRules: [
                   ...scopingRootAtRules,
+                  ...(isModuleEnabled(MODULES.scss)
+                    ? ['mixin']
+                    : []),
+                ],
+              },
+            ],
+          }
+          : undefined),
+        ...((hasConfigStandard && declarationBlockAtRules.length > 0)
+          ? {
+            'no-invalid-position-declaration': [
+              true,
+              {
+                ignoreAtRules: [
+                  ...declarationBlockAtRules,
                   ...(isModuleEnabled(MODULES.scss)
                     ? ['mixin']
                     : []),
