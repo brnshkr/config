@@ -2,7 +2,7 @@ import path from 'node:path';
 
 import { expect, test } from 'vitest';
 
-import { findTailwindEntryPoint, readThemeColors } from '#eslint/utils/tailwind-entry-point.ts';
+import { findTailwindEntryPoint, readClassNames, readThemeColors } from '#eslint/utils/tailwind-entry-point.ts';
 
 const FIXTURES_DIRECTORY = path.join(process.cwd(), 'tests/js/fixtures/tailwind');
 
@@ -45,4 +45,15 @@ test('notices a theme resetting the color palette', () => {
     definedPaletteNames: new Set(),
     isPaletteReset: true,
   });
+});
+
+test('reads the class names a plugin stylesheet defines, nested ones included', () => {
+  expect(readClassNames(path.join(FIXTURES_DIRECTORY, 'plugin/plugin.css'))).toStrictEqual([
+    'dropdown',
+    'dropdown-open',
+    'dropdown-content',
+    'tab',
+    'tab-active',
+    'toggle',
+  ]);
 });

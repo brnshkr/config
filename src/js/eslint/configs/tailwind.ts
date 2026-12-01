@@ -13,10 +13,11 @@ import { MAIN_SCOPES, SUB_SCOPES } from '#eslint/types/scopes.ts';
 import { buildConfigName, renameRules } from '#eslint/utils/config.ts';
 import { GLOB_CSS, GLOB_HTML_FILES, GLOB_SCRIPT_FILES } from '#eslint/utils/globs.ts';
 import { isModuleEnabled, MODULES, resolvePackages } from '#eslint/utils/module.ts';
-import { findTailwindEntryPoint, readThemeColors } from '#eslint/utils/tailwind-entry-point.ts';
+import { findTailwindEntryPoint, readClassNames, readThemeColors } from '#eslint/utils/tailwind-entry-point.ts';
 import { doesTsConfigExist, resolveTsConfigPath } from '#eslint/utils/tsconfig.ts';
 import { INDENT, MAX_LEN } from '#shared/utils/constants.ts';
 import { isPlainObject, objectEntries } from '#shared/utils/object.ts';
+import { resolveModulePath } from '#shared/utils/resolve.ts';
 
 import type { Config } from '#eslint/types/config.ts';
 import type { TailwindOptions, TypescriptOptions } from '#eslint/types/options.ts';
@@ -53,6 +54,14 @@ const getRestrictedPaletteNames = (
     .map(([paletteName]) => paletteName);
 };
 
+const getDaisyUiClassNames = (): string[] => {
+  const stylesheetPath = resolveModulePath('daisyui/daisyui.css');
+
+  return stylesheetPath === undefined
+    ? []
+    : readClassNames(stylesheetPath);
+};
+
 /**
  * @rejects {Error}
  */
@@ -82,6 +91,7 @@ export const tailwind = async (
 
   const functions = getTwigFunctions(twigFunctions);
   const paletteNames = getRestrictedPaletteNames(tailwindColors, entryPointSettings.entryPoint);
+  const daisyUiClassNames = getDaisyUiClassNames();
 
   return [
     {
@@ -130,6 +140,18 @@ export const tailwind = async (
         'tailwind/enforce-consistent-variable-syntax': 'error',
         'tailwind/enforce-consistent-variant-order': 'error',
         'tailwind/enforce-logical-properties': 'error',
+        ...(daisyUiClassNames.length > 0
+          ? {
+            'tailwind/no-unknown-classes': [
+              'error',
+              {
+                ignore: [
+                  `^(?:${daisyUiClassNames.join('|')})$`,
+                ],
+              },
+            ],
+          }
+          : undefined),
         'tailwind/no-restricted-classes': [
           'error',
           {

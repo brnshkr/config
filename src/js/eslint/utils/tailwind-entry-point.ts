@@ -69,6 +69,14 @@ export const readThemeColors = (entryPoint: string): TailwindThemeColors => {
   };
 };
 
+export const readClassNames = (stylesheetPath: string): string[] => [
+  ...new Set((readTextFile(stylesheetPath) ?? '')
+    .replaceAll(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|url\([^"'\)]*\)/gv, '')
+    .matchAll(/(?<![\w\-])\.(?<name>[a-z][\w\-]*)/gv)
+    .map((match) => match.groups?.['name'])
+    .filter((name) => name !== undefined)),
+];
+
 const resolveRelativeImports = (stylesheetPath: string, specifiers: string[]): string[] => specifiers
   .filter((specifier) => specifier.startsWith('.'))
   .map((specifier) => toPosix(path.join(path.dirname(stylesheetPath), specifier)));
