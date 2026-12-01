@@ -4780,6 +4780,7 @@ case "$$config_path" in \
 		block_anchor='"recommendations"'; block_indent='    '; comment_prefix='// '; \
 		[ -f "$$config_path" ] && [ -n "$$($(TR) -d '{}[:space:]' <"$$config_path")" ] || printf '%s\n' '{' '  "recommendations": [' '  ]' '}' >"$$config_path";; \
 	*/launch.json) $(call _append_stack_entries,2); \
+		$(AWK) -v service_directory='$(_SERVICE_DIRECTORY)' 'index($$0, "\"/app\": ") { if (service_directory == "") next; mapping_index = index($$0, "\"/app\""); $$0 = substr($$0, 1, mapping_index) service_directory substr($$0, mapping_index + 5) } { print }' "$$body_path" >"$$body_path.mapped" && $(MV) "$$body_path.mapped" "$$body_path" || exit $(BRNSHKR_CONFIG_ERROR_CODE); \
 		block_anchor='"configurations"'; block_indent='    '; comment_prefix='// '; deduplication_mode=; \
 		[ -f "$$config_path" ] && [ -n "$$($(TR) -d '{}[:space:]' <"$$config_path")" ] \
 			|| printf '%s\n' '{' '  "version": "0.2.0",' '  "configurations": [' '  ]' '}' >"$$config_path";; \

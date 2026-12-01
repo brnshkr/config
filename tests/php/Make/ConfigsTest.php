@@ -18,6 +18,7 @@ use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Finder\Finder;
 
 use function array_column;
+use function array_values;
 use function is_readable;
 use function md5_file;
 use function sprintf;
@@ -153,8 +154,27 @@ final class ConfigsTest extends TestCase
         $this->runMake(['configs', 'launch'], directory: $configsDirectory);
         $this->runMake(['configs', 'launch'], directory: $typescriptDirectory);
 
-        self::assertSame(['PHP: listen for Xdebug'], self::readLaunchNames($configsDirectory));
-        self::assertSame(['Bun: attach', 'Bun: launch current file'], self::readLaunchNames($typescriptDirectory));
+        $configurations = self::readLaunchConfigurations($configsDirectory);
+
+        $this->runMake(['configs', 'launch', '_SERVICE_DIRECTORY=/var/www/html'], directory: $configsDirectory);
+
+        $serviceConfigurations = self::readLaunchConfigurations($configsDirectory);
+
+        self::assertSame(['PHP: listen for Xdebug'], array_column($configurations, 'name'));
+        self::assertSame(['${workspaceFolder}' => '${workspaceFolder}'], $configurations[0]['pathMappings'] ?? null);
+
+        self::assertSame(
+            [
+                '/var/www/html'      => '${workspaceFolder}',
+                '${workspaceFolder}' => '${workspaceFolder}',
+            ],
+            $serviceConfigurations[0]['pathMappings'] ?? null,
+        );
+
+        self::assertSame(
+            ['Bun: attach', 'Bun: launch current file'],
+            array_column(self::readLaunchConfigurations($typescriptDirectory), 'name'),
+        );
     }
 
     public function testAiWritesTheAgentFiles(): void
@@ -820,9 +840,9 @@ final class ConfigsTest extends TestCase
     }
 
     /**
-     * @return list<mixed>
+     * @return list<array<array-key, mixed>>
      */
-    private static function readLaunchNames(string $directory): array
+    private static function readLaunchConfigurations(string $directory): array
     {
         $launch = Json::decode(Str::replaceMatches(
             new Filesystem()->readFile($directory . '/.vscode/launch.json'),
@@ -831,8 +851,9 @@ final class ConfigsTest extends TestCase
         ));
 
         self::assertIsArray($launch['configurations'] ?? null);
+        self::assertContainsOnlyArray($launch['configurations']);
 
-        return array_column($launch['configurations'], 'name');
+        return array_values($launch['configurations']);
     }
 
     /**
