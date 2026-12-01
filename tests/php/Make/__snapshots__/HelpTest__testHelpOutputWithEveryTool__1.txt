@@ -951,6 +951,7 @@ Available commands:
     COMPOSER_AUDIT_FLAGS            ?=  --locked                                         (additional flags passed to composer audit)
    phpunit
 +   PEST                            ?=  $(RUN) $(_PEST_BINARY)                           (command that runs pest)
++   PEST_MUTATE_FLAGS               ?=  --mutate                                         (flags pest-mutate passes to pest)
     PHP_UNIT                        ?=  $(if $(wildcard $(CURDIR)/$(_COMPOSER_BIN_DIR)/… (command that runs the tests, Pest when installed)
     PHP_UNIT_CONFIG                 ?=  $(call _config,$(APP_DIR)/$(_CONFIG_DIR)/phpuni… (path to the test runner config)
     PHP_UNIT_FLAGS                  ?=  $(if $(_IS_DEBUG),--debug) $(if $(_IS_NO_COLOR)… (additional flags passed to the test runner)
@@ -964,14 +965,15 @@ Available commands:
  Functions:
   brnshkr
 @@ @@
+    text
      Wraps a string in ANSI color and modifier escapes, resetting after it.
      The color and the modifiers may be given together or apart.
- 
++
 +    parameters:
 +      text: string
 +      color_and_or_modifiers?: AnyOf<normal | white | black | red | yellow | green | cyan | blue | magenta | bold | underline | reverse | bright>
 +      modifiers?: AnyOf<normal | bold | underline | reverse | bright>
-+
+ 
 +    returns: string
 +
     log
@@ -992,12 +994,13 @@ Available commands:
  
     run_in
      The command a tool named for a Compose service runs through, empty on this machine.
+@@ @@
      The service is started first, once per run, unless a throwaway container is what runs it.
      A key the .env files declare passes by name, so its value never reaches a command line.
-+
+ 
 +    parameters:
 +      service: string
- 
++
 +    returns: string
 +
     confirm
@@ -1030,6 +1033,7 @@ Available commands:
 +   pest                   runs the PHP tests through pest in particular
 +   pest-coverage          runs them through pest and reports its coverage
 +   pest-debug             runs them through pest with debugging information
++   pest-mutate            runs them through pest with mutation testing
 +   pest-list              lists the tests pest collects
 +   pest-update            runs them through pest and updates their snapshots
     phpunit                runs the PHP tests
@@ -1141,6 +1145,7 @@ Available commands:
 -   pest                   runs the PHP tests through pest in particular
 -   pest-coverage          runs them through pest and reports its coverage
 -   pest-debug             runs them through pest with debugging information
+-   pest-mutate            runs them through pest with mutation testing
 -   pest-list              lists the tests pest collects
 -   pest-update            runs them through pest and updates their snapshots
 -   phpunit                runs the PHP tests
@@ -1151,6 +1156,7 @@ Available commands:
 +   pest                                     runs the PHP tests through pest in particular
 +   pest-coverage                            runs them through pest and reports its coverage
 +   pest-debug                               runs them through pest with debugging information
++   pest-mutate                              runs them through pest with mutation testing
 +   pest-list                                lists the tests pest collects
 +   pest-update                              runs them through pest and updates their snapshots
 +   phpunit                                  runs the PHP tests
@@ -1750,6 +1756,7 @@ Available commands:
    [36mCOMPOSER_AUDIT_FLAGS          [0m  [90m?=  --locked                                         (additional flags passed to [35mcomposer audit[0m[90m)[0m
   [35mphpunit[0m
    [36mPEST                          [0m  [90m?=  $(RUN) $(_PEST_BINARY)                           (command that runs [35mpest[0m[90m)[0m
+   [36mPEST_MUTATE_FLAGS             [0m  [90m?=  --mutate                                         (flags [35mpest-mutate[0m[90m passes to [35mpest[0m[90m)[0m
    [36mPHP_UNIT                      [0m  [90m?=  $(if $(wildcard $(CURDIR)/$(_COMPOSER_BIN_DIR)/… (command that runs the tests, Pest when installed)[0m
    [36mPHP_UNIT_CONFIG               [0m  [90m?=  $(call _config,$(APP_DIR)/$(_CONFIG_DIR)/phpuni… (path to the test runner config)[0m
    [36mPHP_UNIT_FLAGS                [0m  [90m?=  $(if $(_IS_DEBUG),--debug) $(if $(_IS_NO_COLOR)… (additional flags passed to the test runner)[0m
@@ -1950,6 +1957,7 @@ Available commands:
    [36mpest                 [0m  [90mruns the PHP tests through [35mpest[0m[90m in particular[0m
    [36mpest-coverage        [0m  [90mruns them through [35mpest[0m[90m and reports its coverage[0m
    [36mpest-debug           [0m  [90mruns them through [35mpest[0m[90m with debugging information[0m
+   [36mpest-mutate          [0m  [90mruns them through [35mpest[0m[90m with mutation testing[0m
    [36mpest-list            [0m  [90mlists the tests [35mpest[0m[90m collects[0m
    [36mpest-update          [0m  [90mruns them through [35mpest[0m[90m and updates their snapshots[0m
    [36mphpunit              [0m  [90mruns the PHP tests[0m
@@ -2267,6 +2275,7 @@ Available commands:
    [32mCOMPOSER_AUDIT_FLAGS          [0m  [0m?=  --locked                                         (additional flags passed to [33mcomposer audit[0m[0m)[0m
   [33mphpunit[0m
    [32mPEST                          [0m  [0m?=  $(RUN) $(_PEST_BINARY)                           (command that runs [33mpest[0m[0m)[0m
+   [32mPEST_MUTATE_FLAGS             [0m  [0m?=  --mutate                                         (flags [33mpest-mutate[0m[0m passes to [33mpest[0m[0m)[0m
    [32mPHP_UNIT                      [0m  [0m?=  $(if $(wildcard $(CURDIR)/$(_COMPOSER_BIN_DIR)/… (command that runs the tests, Pest when installed)[0m
    [32mPHP_UNIT_CONFIG               [0m  [0m?=  $(call _config,$(APP_DIR)/$(_CONFIG_DIR)/phpuni… (path to the test runner config)[0m
    [32mPHP_UNIT_FLAGS                [0m  [0m?=  $(if $(_IS_DEBUG),--debug) $(if $(_IS_NO_COLOR)… (additional flags passed to the test runner)[0m
@@ -2467,6 +2476,7 @@ Available commands:
    [32mpest                 [0m  [0mruns the PHP tests through [33mpest[0m[0m in particular[0m
    [32mpest-coverage        [0m  [0mruns them through [33mpest[0m[0m and reports its coverage[0m
    [32mpest-debug           [0m  [0mruns them through [33mpest[0m[0m with debugging information[0m
+   [32mpest-mutate          [0m  [0mruns them through [33mpest[0m[0m with mutation testing[0m
    [32mpest-list            [0m  [0mlists the tests [33mpest[0m[0m collects[0m
    [32mpest-update          [0m  [0mruns them through [33mpest[0m[0m and updates their snapshots[0m
    [32mphpunit              [0m  [0mruns the PHP tests[0m

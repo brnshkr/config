@@ -3360,6 +3360,7 @@ _$(_TARGET_PREFIX)composer-install:
 ifneq ($(_HAS_PHPUNIT),) # phpunit
 
 PEST                          ?= $(RUN) $(_PEST_BINARY)#vvv #~~ command that runs `pest`
+PEST_MUTATE_FLAGS             ?= --mutate#vvv #~~ flags `pest-mutate` passes to `pest`
 PHP_UNIT                      ?= $(if $(wildcard $(CURDIR)/$(_COMPOSER_BIN_DIR)/pest),$(PEST),$(RUN) $(APP_DIR)/$(_COMPOSER_BIN_DIR)/phpunit)#v #~~ command that runs the tests, Pest when installed
 PHP_UNIT_CONFIG               ?= $(call _config,$(APP_DIR)/$(_CONFIG_DIR)/phpunit.xml $(APP_DIR)/$(_CONFIG_DIR)/phpunit.dist.xml,php)#v #~~ path to the test runner config
 PHP_UNIT_FLAGS                ?= $(if $(_IS_DEBUG),--debug) $(if $(_IS_NO_COLOR),--colors=never,$(if $(_IS_PARALLEL),--colors=always))#v #~~ additional flags passed to the test runner
@@ -3418,6 +3419,13 @@ $(call _target,pest-coverage): _$(_TARGET_PREFIX)assert-pest $(call _target,phpu
 $(call _target,pest-debug): PHP_UNIT  = $(PEST)
 $(call _target,pest-debug): _GOAL    := $(call _target,pest-debug)
 $(call _target,pest-debug): _$(_TARGET_PREFIX)assert-pest $(call _target,phpunit) #~~ runs them through `pest` with debugging information #vvv
+
+$(call _target,pest-mutate): PHP_UNIT            = $(PEST)
+$(call _target,pest-mutate): PHP_UNIT_FLAGS     += $(PEST_MUTATE_FLAGS)
+$(call _target,pest-mutate): _FORWARDED_KEYS    += XDEBUG_MODE
+$(call _target,pest-mutate): export XDEBUG_MODE  = coverage
+$(call _target,pest-mutate): _GOAL              := $(call _target,pest-mutate)
+$(call _target,pest-mutate): _$(_TARGET_PREFIX)assert-pest $(call _target,phpunit) #~~ runs them through `pest` with mutation testing #vvv
 
 $(call _target,pest-list): PHP_UNIT  = $(PEST)
 $(call _target,pest-list): _GOAL    := $(call _target,pest-list)
