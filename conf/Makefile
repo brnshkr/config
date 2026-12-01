@@ -4486,11 +4486,11 @@ status=$$?;
 exit "$$status"
 endef
 
-_INTERRUPT_SCRIPT = $(subst $(_NEWLINE), ,$(_INTERRUPT_SCRIPT_SOURCE))
+_INTERRUPT_SCRIPT    = $(subst $(_NEWLINE), ,$(_INTERRUPT_SCRIPT_SOURCE))
+_PROJECT_SHELLFLAGS := $(or $(value .SHELLFLAGS),-c)
 
 ifneq ($(and $(_HAS_CONTAINER),$(filter-out undefined,$(origin .SHELLFLAGS))),)
-_PROJECT_SHELLFLAGS := $(value .SHELLFLAGS)
-.SHELLFLAGS          = -c '$(_INTERRUPT_SCRIPT)' sh
+.SHELLFLAGS = -c '$(_INTERRUPT_SCRIPT)' sh
 endif
 
 #**
