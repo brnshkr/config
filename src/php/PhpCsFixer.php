@@ -568,7 +568,7 @@ final readonly class PhpCsFixer
             ]);
         }
 
-        $rules[FencedCodeFixer::name()] = true;
+        $rules[FencedCodeFixer::name()] = Package::CommonMark->isInstalled();
         $rules[ProperNameFixer::name()] = true;
 
         $config->setRules(array_filter($rules, Str::isNonDecimalIntString(...), ARRAY_FILTER_USE_KEY));

@@ -18,6 +18,7 @@ The classes, methods, and constants a block uses must exist, and every call must
 Names resolve through the `use` lines and the namespace of the block, then of the file.
 Placeholder classes are skipped, `Acme\…` by default.
 A finding carries the identifier PHPStan gives the same mistake in code, e.g. `method.notFound`.
+A `file=` path not relative to the project root, e.g. `file=../EmailTest.php`, is reported at the block's opening line.
 
 <!-- brnshkr-skip -->
 ```php

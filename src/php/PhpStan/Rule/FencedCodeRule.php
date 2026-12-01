@@ -189,6 +189,17 @@ final readonly class FencedCodeRule implements Rule
             : null;
 
         foreach (FencedCode::filterByLanguage($fencedCodes, FencedCode::LANGUAGE_PHP) as $fencedCode) {
+            if ($fencedCode->rejectedFilePath !== null) {
+                $errors[] = self::buildBlockError([
+                    'message' => sprintf(
+                        'Unsupported code block file path "%s", use a relative path such as "tests/EmailTest.php".',
+                        $fencedCode->rejectedFilePath,
+                    ),
+                    'identifier' => self::getIdentifier(),
+                    'line'       => $firstLine + $fencedCode->firstLineIndex - 1,
+                ]);
+            }
+
             $errors = [
                 ...$errors,
                 ...$this->processCode(

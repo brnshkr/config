@@ -27,3 +27,21 @@ UserRule::create();
  */
 function acme(): void {}
 ```
+
+```php file=../EmailTest.php // ERROR Unsupported code block file path "../EmailTest.php", use a relative path such as "tests/EmailTest.php".
+use Brnshkr\Config\Tests\Fixtures\PhpStan\Rule\FencedCode\Builder;
+
+Builder::create()->build();
+```
+
+```php file=/tests/EmailTest.php // ERROR Unsupported code block file path "/tests/EmailTest.php", use a relative path such as "tests/EmailTest.php".
+use Brnshkr\Config\Tests\Fixtures\PhpStan\Rule\FencedCode\Builder;
+
+Builder::create()->build();
+```
+
+```php file=tests/EmailTest.php
+use Brnshkr\Config\Tests\Fixtures\PhpStan\Rule\FencedCode\Builder;
+
+Builder::create()->build();
+```

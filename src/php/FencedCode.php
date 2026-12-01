@@ -17,7 +17,9 @@ use ParseError;
 use RuntimeException;
 
 use function array_filter;
+use function array_find;
 use function array_first;
+use function array_intersect;
 use function array_map;
 use function array_splice;
 use function array_values;
@@ -51,14 +53,19 @@ final readonly class FencedCode
 
     public const string SCRATCH_DIRECTORY = 'fenced-code';
 
+    private const string FILE_PATH_WORD_PREFIX = 'file=';
+
     /**
      * @param non-empty-string $language
+     * @param ?non-empty-string $filePath
      * @param non-negative-int $firstLineIndex
      * @param non-negative-int $lineCount
      */
     private function __construct(
         public string $code,
         public string $language,
+        public ?string $filePath,
+        public ?string $rejectedFilePath,
         public int $firstLineIndex,
         private int $lineCount,
         private string $linePrefix,
@@ -122,7 +129,7 @@ final readonly class FencedCode
      */
     public static function runInScratchDirectory(
         string $baseDirectory,
-        string $fileName,
+        string $filePath,
         string $contents,
         Closure $callback,
     ): mixed {
@@ -133,7 +140,7 @@ final readonly class FencedCode
             uniqid(more_entropy: true),
         );
 
-        $scratchFilePath = $scratchDirectory . '/' . $fileName;
+        $scratchFilePath = $scratchDirectory . '/' . $filePath;
 
         // @phpstan-ignore symplify.forbiddenFuncCall (Avoid using symfony/filesystem here to keep package as lightweight as possible)
         if (!mkdir($scratchDirectory, recursive: true) && !is_dir($scratchDirectory)) {
@@ -154,8 +161,14 @@ final readonly class FencedCode
                 unlink($scratchFilePath); // nosemgrep: php.lang.security.unlink-use.unlink-use
             }
 
-            // @phpstan-ignore symplify.forbiddenFuncCall (Avoid using symfony/filesystem here to keep package as lightweight as possible)
-            rmdir($scratchDirectory);
+            $directoryPath = Str::beforeLast($scratchFilePath, '/');
+
+            while (Str::startsWith($directoryPath, $scratchDirectory) && is_dir($directoryPath)) {
+                // @phpstan-ignore symplify.forbiddenFuncCall (Avoid using symfony/filesystem here to keep package as lightweight as possible)
+                rmdir($directoryPath);
+
+                $directoryPath = Str::beforeLast($directoryPath, '/');
+            }
         }
     }
 
@@ -214,14 +227,23 @@ final readonly class FencedCode
             $firstLineIndex = max(0, $node->getStartLine() ?? 0);
             $code           = Str::trimSuffix($node->getLiteral(), "\n");
             $codeLines      = Str::split($code, "\n");
+            $filePath       = self::readFilePath($node->getInfoWords());
 
             if (Str::isEmpty($language)) {
                 continue;
             }
 
+            $isRelativePath = $filePath !== null
+                && !Str::isEmpty($filePath)
+                && !Str::startsWith($filePath, '/')
+                && !Str::contains($filePath, '\\')
+                && array_intersect(Str::split($filePath, '/'), ['', '.', '..']) === [];
+
             $fencedCodes[] = new self(
                 $code,
                 $language,
+                $isRelativePath ? $filePath : null,
+                $isRelativePath ? null : $filePath,
                 $firstLineIndex,
                 count($codeLines),
                 ($decorations[$firstLineIndex - 1] ?? '') . self::getLinePrefix($lines, $firstLineIndex, $codeLines),
@@ -229,6 +251,19 @@ final readonly class FencedCode
         }
 
         return $fencedCodes;
+    }
+
+    /**
+     * @param array<array-key, string> $infoWords
+     */
+    private static function readFilePath(array $infoWords): ?string
+    {
+        $filePathWord = array_find(
+            $infoWords,
+            static fn (string $infoWord): bool => Str::startsWith($infoWord, self::FILE_PATH_WORD_PREFIX),
+        );
+
+        return $filePathWord === null ? null : Str::trimPrefix($filePathWord, self::FILE_PATH_WORD_PREFIX);
     }
 
     /**

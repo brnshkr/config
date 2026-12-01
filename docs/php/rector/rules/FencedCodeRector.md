@@ -19,6 +19,7 @@ return $isActive === true;
 
 A code block preceded by `<!-- brnshkr-skip -->` is left alone, and so is one Rector cannot analyze.
 Code blocks are read with `league/commonmark`; without it, none are refactored.
+Rector refactors a block with `file=tests/EmailTest.php` as `tests/EmailTest.php`.
 
 ## Options
 
