@@ -11,6 +11,10 @@ endif
 
 include ./conf/Makefile
 
+# NOTICE: `cross-spawn` 7.1.0 fixes it but is younger than `minimumReleaseAge`, and only Windows batch files are hit:
+# https://github.com/advisories/GHSA-ghv9-86vm-4v8m
+BUN_AUDIT_FLAGS += --ignore GHSA-ghv9-86vm-4v8m
+
 #--- release
 
 ARCHIVE_EXTRA_PATHS := ./conf/Makefile \
