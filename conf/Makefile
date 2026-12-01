@@ -2102,11 +2102,16 @@ $(call _target,audit): #~~ checks locked dependencies for known vulnerabilities
 	+$(DEBUG_PREFIX)$(call _run_summarized,$(_AUDITS))
 endif
 
-TEST_TARGETS ?= #v #~~ this project's own targets, run by `test`
+TEST_TARGETS     ?= #v #~~ this project's own targets, run by `test`
+TEST_COVERAGE    ?= #v #~~ whether `test` runs `phpunit-coverage` instead of `phpunit` where Xdebug or PCOV is loaded
+_IS_TEST_COVERAGE = $(filter-out $(_FALSE),$(TEST_COVERAGE))
 
 ifneq ($(_HAS_TEST),)
 $(call _target,test): #~~ runs the tests of every stack this project has
-	+$(DEBUG_PREFIX)$(call _run_summarized,$(_TESTS) $(TEST_TARGETS))
+	+$(DEBUG_PREFIX)targets='$(_TESTS) $(TEST_TARGETS)'; $(if $(and $(_PHPUNIT_NAME),$(_IS_TEST_COVERAGE)),if \
+		$(MAKE) $(_VERB_FLAGS) _$(_TARGET_PREFIX)coverage-driver >/dev/null 2>&1; then \
+		targets='$(patsubst $(call _target,phpunit),$(call _target,phpunit-coverage),$(_TESTS)) $(TEST_TARGETS)'; fi;) \
+	$(call _run_summarized,$$targets)
 endif
 
 ifneq ($(_HAS_TEST_UPDATE),)
@@ -3394,6 +3399,13 @@ _$(_TARGET_PREFIX)assert-pest:
 		$(call log,Require `pestphp/pest` or run `make $(call _target,phpunit)` to use the runner this project has.,$(COLOR_NOTICE)); \
 		exit $(BRNSHKR_CONFIG_ERROR_CODE); \
 	}
+
+_$(_TARGET_PREFIX)coverage-driver:
+ifneq ($(_TEST_STAGE_TO_ENTER),) # test stage
+	+$(DEBUG_PREFIX)$(call _run_in_stage,$(_TEST_STAGE_TO_ENTER),$@)
+else
+	$(TRACE_PREFIX)$(PHP) -r 'exit(extension_loaded("xdebug") || extension_loaded("pcov") ? 0 : 1);'
+endif # /test stage
 
 $(call _target,pest): PHP_UNIT  = $(PEST)
 $(call _target,pest): _GOAL    := $(call _target,pest)
