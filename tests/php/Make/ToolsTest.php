@@ -61,6 +61,7 @@ final class ToolsTest extends TestCase
 
         foreach ([
             'yarn exec'        => ['yarn.lock' => ''],
+            'yarn run -B'      => ['yarn.lock' => "__metadata:\n"],
             'pnpm exec'        => ['package.json' => '{"packageManager": "pnpm@1.0.0"}', 'yarn.lock' => ''],
             'npm exec --no --' => ['package-lock.json' => '{}'],
         ] as $runner => $files) {

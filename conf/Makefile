@@ -240,6 +240,7 @@ is_in_scripts && /"build"[ \t]*:/ { has_build_script = 1 }
 is_in_scripts && /^[ \t]*}|}[ \t]*,?[ \t]*$$/ { is_in_scripts = 0 }
 FILENAME ~ /package[.]json$$/ && match($$0, /"packageManager"[[:space:]]*:[[:space:]]*"[^"@]*/) {
 	package_manager = substr($$0, RSTART, RLENGTH); sub(/^[^:]*:[[:space:]]*"/, "", package_manager)
+	if (match($$0, /"packageManager"[[:space:]]*:[[:space:]]*"[^"@]*@[0-9]+/)) { package_manager_major = substr($$0, RSTART, RLENGTH); sub(/.*@/, "", package_manager_major) }
 }
 FILENAME ~ /composer[.]json$$/ && match($$0, /"vendor-dir"[[:space:]]*:[[:space:]]*"[^"]*"/) {
 	vendor_directory = substr($$0, RSTART, RLENGTH); sub(/^[^:]*:[[:space:]]*"/, "", vendor_directory); sub(/"$$/, "", vendor_directory)
@@ -251,7 +252,7 @@ END {
 	if (vendor_directory == "") vendor_directory = "vendor"
 	if (bin_directory == "") bin_directory = vendor_directory "/bin"
 	sub(/\{\$$vendor-dir\}/, vendor_directory, bin_directory)
-	print vendor_directory, bin_directory, has_build_script + 0, (package_manager == "" ? "-" : package_manager), found_name
+	print vendor_directory, bin_directory, has_build_script + 0, (package_manager == "" ? "-" : package_manager), (package_manager_major == "" ? "-" : package_manager_major), found_name
 }
 endef
 
@@ -260,7 +261,7 @@ _MANIFEST = $(eval _MANIFEST := $$(firstword $$(wildcard $$(CURDIR)/package.json
 _MANIFEST_FACTS = $(eval _MANIFEST_FACTS := $$(if $$(_MANIFEST),$$(shell $$(or $$(AWK),awk) -v _MANIFEST='$$(_MANIFEST)' $$(call _quote_program,$$(_MANIFEST_AWK)) \
 	$$(_MANIFEST) $$(filter-out $$(_MANIFEST),$$(wildcard $$(CURDIR)/composer.json))),vendor vendor/bin))$(_MANIFEST_FACTS)
 
-_MANIFEST_NAME = $(word 5,$(_MANIFEST_FACTS))
+_MANIFEST_NAME = $(word 6,$(_MANIFEST_FACTS))
 
 _CONTROL_CHARACTERS := $(shell printf '\001 \002 \003 \004 \005 \006 \007 \010 \016 \017 \020 \021 \022 \023 \024 \025 \026 \027 \030 \031 \032 \033 \034 \035 \036 \037 \177')
 
@@ -753,7 +754,7 @@ GIT_HOOKS ?= $(if $(_HAS_COMMITLINT),commit-msg=$(call _target,commitlint))#~~ g
 SHELL          := $(if $(filter-out default,$(origin SHELL)),$(SHELL),/bin/sh)#~~ shell the recipes run in
 PHP            ?= $(RUN) php#~~ command that runs `php`
 NODE           ?= node#~~ command that runs `node`
-JS_EXEC        ?= $(if $(_HAS_BUN),$(BUN) $(BUN_FLAGS) x,$(RUN) $(_JS_PACKAGE_MANAGER) exec$(if $(filter npm,$(_JS_PACKAGE_MANAGER)), --no --))#~~ command that runs a JavaScript tool, picked from `packageManager` or the lock file
+JS_EXEC        ?= $(if $(_HAS_BUN),$(BUN) $(BUN_FLAGS) x,$(RUN) $(_JS_PACKAGE_MANAGER) $(if $(_IS_YARN_BERRY),run -B,exec$(if $(filter npm,$(_JS_PACKAGE_MANAGER)), --no --)))#~~ command that runs a JavaScript tool, picked from `packageManager` or the lock file
 DOCKER         ?= docker#~~ command that runs `docker`
 DOCKER_COMPOSE ?= $(DOCKER) compose#~~ command that runs `compose`
 
@@ -1267,6 +1268,15 @@ _JS_PACKAGE_MANAGER = $(or \
 	$(if $(wildcard $(CURDIR)/pnpm-lock.yaml),pnpm), \
 	$(if $(wildcard $(CURDIR)/package-lock.json),npm), \
 	bun \
+)
+
+_JS_PACKAGE_MANAGER_MAJOR := $(filter-out -,$(word 5,$(_MANIFEST_FACTS)))
+
+_IS_YARN_BERRY := $(and \
+	$(filter yarn,$(_JS_PACKAGE_MANAGER)), \
+	$(strip $(if $(_JS_PACKAGE_MANAGER_MAJOR) \
+		,$(filter-out 1,$(_JS_PACKAGE_MANAGER_MAJOR)) \
+		,$(if $(wildcard $(CURDIR)/yarn.lock),$(shell $(AWK) 'NR > 10 { exit } /^__metadata:/ { print 1; exit }' '$(CURDIR)/yarn.lock')))) \
 )
 
 _DOTENV_PATHS := $(if $(_DOTENV_BASE),$(wildcard $(_DOTENV_BASE) $(_DOTENV_BASE).local $(foreach \
