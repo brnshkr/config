@@ -111,10 +111,10 @@ final class ConfigsTest extends TestCase
         $created             = $this->runMake(['configs'], directory: $typescriptDirectory);
         $kept                = $this->runMake(['configs'], directory: $typescriptDirectory);
 
-        self::assertStringContainsString('Created `./conf/tsconfig.json`.', $created);
-        self::assertStringContainsString('Linked `./tsconfig.json` to `./conf/tsconfig.json`.', $created);
+        self::assertStringContainsString('Created `./conf/tsconfig.app.json`.', $created);
+        self::assertStringContainsString('Linked `./tsconfig.json` to `./conf/tsconfig.app.json`.', $created);
         self::assertStringNotContainsString('`./tsconfig.json`', $kept);
-        self::assertSame('conf/tsconfig.json', new Filesystem()->readlink($typescriptDirectory . '/tsconfig.json'));
+        self::assertSame('conf/tsconfig.app.json', new Filesystem()->readlink($typescriptDirectory . '/tsconfig.json'));
     }
 
     public function testARepositoryWithoutComposerGetsNoExportLines(): void
@@ -332,7 +332,7 @@ final class ConfigsTest extends TestCase
         $this->runMake(['configs'], ['LN' => 'false'], $typescriptDirectory);
 
         self::assertStringContainsString(
-            '"extends": "./conf/tsconfig.json"',
+            '"extends": "./conf/tsconfig.app.json"',
             new Filesystem()->readFile($typescriptDirectory . '/tsconfig.json'),
         );
     }
