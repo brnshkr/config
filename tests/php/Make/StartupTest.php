@@ -121,10 +121,10 @@ final class StartupTest extends TestCase
     public function testTheStarterInstallsJavaScriptWhereJsServiceSays(): void
     {
         $environment   = ['PATH' => self::STARTER_DIRECTORY . '/bin:' . Str::fromEnvironment('PATH')];
-        $inService     = $this->runMake([], $environment, self::STARTER_DIRECTORY, doExpectFailure: true);
+        $inService     = $this->runMake(['CONTAINER_KEYS=NPM_CONFIG_TOKEN ACME_TOKEN'], $environment, self::STARTER_DIRECTORY, doExpectFailure: true);
         $onThisMachine = $this->runMake(['JS_SERVICE='], $environment, self::STARTER_DIRECTORY, doExpectFailure: true);
 
-        self::assertStringContainsString(' run --rm php-app yarn install', $inService);
+        self::assertStringContainsString(' run --rm -e NPM_CONFIG_TOKEN -e ACME_TOKEN php-app yarn install', $inService);
         self::assertStringContainsString('yarn install', $onThisMachine);
         self::assertStringNotContainsString('docker', $onThisMachine);
     }

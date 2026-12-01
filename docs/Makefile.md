@@ -101,6 +101,17 @@ email-queue: #~~ lists queued emails
 The starter installs JavaScript in `JS_SERVICE`, which is the tools' service unless you set it. Leave it empty
 when your JavaScript tools run on your machine.
 
+`CONTAINER_KEYS` hands variables from your environment to the containers, the first install's included,
+e.g. the tokens for private packages:
+
+```Makefile
+# ./Makefile
+
+CONTAINER_KEYS := COMPOSER_AUTH NPM_CONFIG_TOKEN
+
+include ./vendor/brnshkr/config/conf/Makefile
+```
+
 `$(RUN)` runs a command where the tools run, `$(call run_in,<service>)` in another service.
 `make up`, `make down`, `make shell`, and `make <service>-logs` manage the services.
 A tool's own service, e.g. `SHELLCHECK_SERVICE`, gets no `-shell` or `-logs`. Its `-exec` runs a throwaway container.
