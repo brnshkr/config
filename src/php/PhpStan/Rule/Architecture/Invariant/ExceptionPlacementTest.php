@@ -39,10 +39,12 @@ final readonly class ExceptionPlacementTest
      *
      * @param non-empty-string $root - production namespace
      * @param list<non-empty-string> $excludedNamespaces - namespaces autoloaded for development only, which the rule does not cover
+     * @param non-empty-string $segment - namespace segment the exceptions reside in
      */
     public function __construct(
         private string $root,
         private array $excludedNamespaces = [],
+        private string $segment = self::SEGMENT,
     ) {}
 
     /**
@@ -54,7 +56,7 @@ final readonly class ExceptionPlacementTest
         return self::buildNestedPlacementRule(
             $this->root,
             [self::selectProductionClassesIn($this->root, $this->excludedNamespaces), Selector::isException()],
-            self::SEGMENT,
+            $this->segment,
             'Exceptions',
         );
     }

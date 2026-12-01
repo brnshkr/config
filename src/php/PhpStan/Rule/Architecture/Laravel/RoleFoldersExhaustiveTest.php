@@ -36,6 +36,7 @@ final readonly class RoleFoldersExhaustiveTest
         'Casts',
         'Console\Commands',
         'Events',
+        'Exceptions',
         'Http\Controllers',
         'Http\Middleware',
         'Http\Requests',

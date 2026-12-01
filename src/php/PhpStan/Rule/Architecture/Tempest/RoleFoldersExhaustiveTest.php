@@ -34,6 +34,7 @@ final readonly class RoleFoldersExhaustiveTest
         'Http',
         'Model',
         'Database',
+        'Exception',
     ];
 
     /**

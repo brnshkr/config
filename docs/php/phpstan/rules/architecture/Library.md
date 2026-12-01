@@ -7,7 +7,7 @@ What every preset includes. Nothing here needs configuring: the namespaces come 
 | Rule | Holds that |
 | --- | --- |
 | `NoTestDependencyTest` | production code does not depend on a namespace only `autoload-dev` loads |
-| `ExceptionPlacementTest` | every exception sits in an `Exception` namespace, at any depth |
+| `ExceptionPlacementTest` | every exception sits in an `Exception` namespace, at any depth (`Exceptions` under `laravel()` and `laravelPackage()`) |
 | `NoDevelopmentDependencyTest` | production code does not depend on a package production installs without |
 
 A development-only package is every package Composer marks dev-only — `installed.json`'s `dev-package-names`,
