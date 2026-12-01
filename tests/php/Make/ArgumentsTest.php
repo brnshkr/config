@@ -94,9 +94,11 @@ final class ArgumentsTest extends TestCase
     public function testACollidingNameStaysWithTheProjectAndTheSharedOneMovesAside(): void
     {
         $directory = __DIR__ . '/../Fixtures/Make/Collision';
+        $help      = $this->runMake(['help', 'v'], directory: $directory);
 
         self::assertStringContainsString('collision', $this->runMake(['fixtures'], directory: $directory));
-        self::assertContainsSymbol('brnshkr-fixtures', $this->runMake(['help', 'v'], directory: $directory));
+        self::assertContainsSymbol('brnshkr-fixtures', $help);
+        self::assertDoesNotContainSymbol('brnshkr-help', $help);
     }
 
     public function testACollisionInsideAChosenNamespaceIsRefused(): void

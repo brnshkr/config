@@ -1499,6 +1499,7 @@ _TARGET_SOURCES := $(shell $(AWK) -v _PREFIX='$(_TARGET_PREFIX)' -v _CURDIR='$(C
 	{ while (match($$0, /\$$\(call _target,[a-zA-Z0-9_.-]+\)/)) \
 		$$0 = substr($$0, 1, RSTART - 1) "@" substr($$0, RSTART + 15, RLENGTH - 16) substr($$0, RSTART + RLENGTH) } \
 	{ gsub(/\$$\(_TARGET_PREFIX\)/, _PREFIX) } \
+	/^@?[a-zA-Z0-9_.-]+([[:space:]]+@?[a-zA-Z0-9_.-]+)*:[[:space:]]*((export|override|private|unexport)[[:space:]]+)*[a-zA-Z0-9_.-]+[[:space:]]*(::?:?|[+?!])?=/ { next } \
 	/^@?[a-zA-Z0-9_.-]+([[:space:]]+@?[a-zA-Z0-9_.-]+)*:([^=]|$$)/ { \
 		count = split(substr($$0, 1, index($$0, ":") - 1), ns, /[[:space:]]+/); \
 		for (i = 1; i <= count; i += 1) \

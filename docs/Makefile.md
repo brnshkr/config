@@ -52,6 +52,8 @@ include ./vendor/brnshkr/config/conf/Makefile
 
 PHP_STAN_FLAGS += --xdebug
 
+phpunit-coverage: PHP_UNIT_EXCLUDED_GROUPS := slow
+
 #-- acme
 
 email-send: #~~ sends a test email, e.g. make email-send info@acme.com welcome
@@ -63,6 +65,7 @@ seed: #~~ fills the database #env=dev|test
 
 `#--` starts a section in `make help` and `#~~` describes a target. `#env=` only allows a target in those environments.
 If one of your targets has the same name as a shared one, yours wins and the shared one becomes `brnshkr-<name>`.
+A line that only sets a variable for a shared target, like `phpunit-coverage:` above, keeps the shared name.
 You can also put targets into any `*.mk` file in `./conf/make/`, or in `./.local/` for ones you don't commit.
 
 To change the shared help, add `#---! brnshkr.theming` to show a section by default, `#---!! brnshkr.theming`
