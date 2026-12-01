@@ -18,6 +18,7 @@ use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Finder\Finder;
 
 use function array_column;
+use function array_keys;
 use function array_values;
 use function is_readable;
 use function md5_file;
@@ -241,6 +242,7 @@ final class ConfigsTest extends TestCase
             'permissions' => [
                 'allow' => [
                     'Bash(bun run build:*)',
+                    'Bash(make phpstan:*)',
                 ],
                 'ask' => [
                     'Bash(make pest-update:*)',
@@ -266,12 +268,16 @@ final class ConfigsTest extends TestCase
         self::assertSame('opus', $settings['model'] ?? null);
         self::assertSame($defaultPermissions['deny'] ?? null, $settingsPermissions['deny'] ?? null);
         self::assertSame('Bash(bun run build:*)', $allowedEntries[0] ?? null);
-        self::assertContains('Bash(make pest-update:*)', $allowedEntries);
-        self::assertContains('Bash(make phpstan:*)', $allowedEntries);
-        self::assertNotContains('Bash(make eslint:*)', $allowedEntries);
+        self::assertContains('Bash(make pest-update *)', $allowedEntries);
+        self::assertNotContains('Bash(make pest-update:*)', [...$allowedEntries, ...$askedEntries]);
+        self::assertSame('Bash(make phpstan *)', $allowedEntries[1] ?? null);
+        self::assertCount(1, array_keys($allowedEntries, 'Bash(make phpstan *)', true));
+        self::assertNotContains('Bash(make phpstan:*)', $allowedEntries);
+        self::assertNotContains('Bash(make eslint *)', $allowedEntries);
+        self::assertNotContains('Bash(make vitest-update *)', [...$allowedEntries, ...$askedEntries]);
         self::assertNotContains('Bash(make vitest-update:*)', [...$allowedEntries, ...$askedEntries]);
-        self::assertContains('Bash(make phpstan-debug:*)', $askedEntries);
-        self::assertNotContains('Bash(make vitest-coverage:*)', $askedEntries);
+        self::assertContains('Bash(make phpstan-debug *)', $askedEntries);
+        self::assertNotContains('Bash(make vitest-coverage *)', $askedEntries);
     }
 
     public function testAComposerProjectWithoutMarkersGetsTheBlockAheadOfItsOwnLines(): void

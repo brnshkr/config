@@ -5778,6 +5778,20 @@ function get_depth_change(line_text,    character_index, character, depth_delta,
 	}
 	return depth_delta
 }
+function escape_stars(text,    escaped_text, star_index) {
+	while ((star_index = index(text, "*")) > 0) {
+		escaped_text = escaped_text substr(text, 1, star_index - 1) "\\\\*"
+		text = substr(text, star_index + 1)
+	}
+	return escaped_text text
+}
+function normalize_entry(entry) {
+	if (entry !~ /^"Bash[(].*:[*][)]"$$/) return entry
+	return "\"Bash(" escape_stars(substr(entry, 7, length(entry) - 10)) " *)\""
+}
+function get_current_entry(entry) {
+	return (normalize_entry(entry) in list_by_entry) ? normalize_entry(entry) : entry
+}
 function get_make_target(entry) {
 	if (entry !~ /^"Bash[(]make [^ :)]+/) return ""
 	entry = substr(entry, 12)
@@ -5820,11 +5834,15 @@ function is_followed(line_index) {
 	return trim(target_lines[line_index + 1]) !~ /^[}]/
 }
 function is_shipped_elsewhere(line_index,    entry) {
-	entry = strip_comma(trim(target_lines[line_index]))
+	entry = get_current_entry(strip_comma(trim(target_lines[line_index])))
 	return (entry in list_by_entry) && list_by_entry[entry] != list_by_line[line_index]
 }
 function is_pruned(line_index) {
-	return (strip_comma(trim(target_lines[line_index])) in pruned_entries) && list_by_line[line_index] != "deny"
+	return (normalize_entry(strip_comma(trim(target_lines[line_index]))) in pruned_entries) && list_by_line[line_index] != "deny"
+}
+function get_current_line(line_text,    entry) {
+	entry = strip_comma(trim(line_text))
+	return get_current_entry(entry) == entry ? line_text : get_indent(line_text) get_current_entry(entry) (line_text ~ /,[[:space:]]*$$/ ? "," : "")
 }
 FNR == NR {
 	if (get_list_name($$0) != "") {
@@ -5857,7 +5875,7 @@ END {
 			current_list = get_list_name(line_text)
 			start_line_by_list[current_list] = line_index
 		} else if (current_list != "" && trim(line_text) !~ /^]/) {
-			existing_entries[current_list, strip_comma(trim(line_text))] = 1
+			existing_entries[current_list, get_current_entry(strip_comma(trim(line_text)))] = 1
 			list_by_line[line_index] = current_list
 		}
 		depth += get_depth_change(line_text)
@@ -5870,7 +5888,7 @@ END {
 		line_text = target_lines[line_index]
 		if (line_index in list_by_closing_line) add_missing_entries(list_by_closing_line[line_index], get_indent(line_text) "  ")
 		if ((line_index in list_by_line) && (is_shipped_elsewhere(line_index) || is_pruned(line_index))) continue
-		add(line_text)
+		add((line_index in list_by_line) ? get_current_line(line_text) : line_text)
 		if (line_index == permissions_index) add_missing_lists(get_indent(line_text) "  ", is_followed(line_index))
 		if (line_index == root_index && !permissions_index) {
 			add("  \"permissions\": {")
