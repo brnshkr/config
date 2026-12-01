@@ -3426,6 +3426,8 @@ else
 	$(TRACE_PREFIX)$(call _spinner,$(PHP_UNIT) --configuration $(_PHP_UNIT_RUN_CONFIG) $(PHP_UNIT_FLAGS) $(_PHP_UNIT_GROUP_FLAGS) $(_DEBUG_FLAG) $(ARGS))
 endif # /test stage
 
+$(call _target,phpunit-coverage): _FORWARDED_KEYS    += XDEBUG_MODE
+$(call _target,phpunit-coverage): export XDEBUG_MODE  = coverage
 $(call _target,phpunit-coverage): #~~ runs the PHP tests and reports how much source they reach #v
 ifneq ($(_TEST_STAGE_TO_ENTER),) # test stage
 	+$(DEBUG_PREFIX)$(call _run_in_stage,$(_TEST_STAGE_TO_ENTER),$(_GOAL))
