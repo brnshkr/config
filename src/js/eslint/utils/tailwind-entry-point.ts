@@ -69,6 +69,28 @@ export const readThemeColors = (entryPoint: string): TailwindThemeColors => {
   };
 };
 
+const resolveRelativeImports = (stylesheetPath: string, specifiers: string[]): string[] => specifiers
+  .filter((specifier) => specifier.startsWith('.'))
+  .map((specifier) => toPosix(path.join(path.dirname(stylesheetPath), specifier)));
+
+const doesImportTailwind = (
+  stylesheetPath: string,
+  importsByPath: ReadonlyMap<string, string[]>,
+  visitedPaths: Set<string>,
+): boolean => {
+  if (visitedPaths.has(stylesheetPath)) {
+    return false;
+  }
+
+  visitedPaths.add(stylesheetPath);
+
+  const specifiers = importsByPath.get(stylesheetPath) ?? [];
+
+  return specifiers.includes('tailwindcss') || resolveRelativeImports(stylesheetPath, specifiers).some(
+    (importedPath) => doesImportTailwind(importedPath, importsByPath, visitedPaths),
+  );
+};
+
 /**
  * @rejects {Error}
  */
@@ -88,13 +110,12 @@ export const findTailwindEntryPoint = async (rootDirectory: string): Promise<May
     readImportSpecifiers(path.join(rootDirectory, stylesheetPath)),
   ]));
 
-  const importedPaths = new Set([...importsByPath].flatMap(([stylesheetPath, specifiers]) => specifiers
-    .filter((specifier) => specifier.startsWith('.'))
-    .map((specifier) => toPosix(path.join(path.dirname(stylesheetPath), specifier)))));
+  const importedPaths = new Set([...importsByPath].flatMap(
+    ([stylesheetPath, specifiers]) => resolveRelativeImports(stylesheetPath, specifiers),
+  ));
 
-  const entryPaths = [...importsByPath]
-    .filter(([stylesheetPath, specifiers]) => specifiers.includes('tailwindcss') && !importedPaths.has(stylesheetPath))
-    .map(([stylesheetPath]) => stylesheetPath);
+  const entryPaths = stylesheetPaths.filter((stylesheetPath) => !importedPaths.has(stylesheetPath)
+    && doesImportTailwind(stylesheetPath, importsByPath, new Set()));
 
   if (entryPaths.length === 0) {
     throw new Error('Unable to find a stylesheet importing "tailwindcss", set "tailwind.entryPoint".');

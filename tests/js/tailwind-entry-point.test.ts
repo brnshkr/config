@@ -10,6 +10,10 @@ test('takes the stylesheet importing tailwindcss that no other stylesheet import
   await expect(findTailwindEntryPoint(path.join(FIXTURES_DIRECTORY, 'single'))).resolves.toBe('assets/app.css');
 });
 
+test('follows relative imports to the stylesheet importing tailwindcss', async () => {
+  await expect(findTailwindEntryPoint(path.join(FIXTURES_DIRECTORY, 'nested'))).resolves.toBe('assets/app.css');
+});
+
 test('skips stylesheets in ignored paths', async () => {
   await expect(findTailwindEntryPoint(path.join(FIXTURES_DIRECTORY, 'ignored'))).resolves.toBe('assets/app.css');
 });
