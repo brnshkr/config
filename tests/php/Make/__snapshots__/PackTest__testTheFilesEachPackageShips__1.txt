@@ -201,8 +201,8 @@ conf/semgrep.dist.yaml
 conf/shellcheckrc.dist
 conf/spelling/defaults.json
 conf/stylelint.dist.mjs
-conf/tsconfig.dist.json
-conf/tsconfig.json
+conf/tsconfig.app.dist.json
+conf/tsconfig.base.json
 conf/vitest.dist.mjs
 conf/vscode-extensions.dist.jsonc
 conf/vscode-extensions.js.dist.jsonc

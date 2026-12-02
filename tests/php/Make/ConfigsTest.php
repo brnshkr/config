@@ -18,6 +18,8 @@ use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Finder\Finder;
 
 use function array_column;
+use function array_keys;
+use function array_values;
 use function is_readable;
 use function md5_file;
 use function sprintf;
@@ -68,7 +70,7 @@ final class ConfigsTest extends TestCase
             }
         }
 
-        (new Filesystem())->remove($writtenPaths);
+        new Filesystem()->remove($writtenPaths);
     }
 
     public function testMissingConfigurationNamesThePathAndTheVariable(): void
@@ -111,10 +113,10 @@ final class ConfigsTest extends TestCase
         $created             = $this->runMake(['configs'], directory: $typescriptDirectory);
         $kept                = $this->runMake(['configs'], directory: $typescriptDirectory);
 
-        self::assertStringContainsString('Created `./conf/tsconfig.json`.', $created);
-        self::assertStringContainsString('Linked `./tsconfig.json` to `./conf/tsconfig.json`.', $created);
+        self::assertStringContainsString('Created `./conf/tsconfig.app.json`.', $created);
+        self::assertStringContainsString('Linked `./tsconfig.json` to `./conf/tsconfig.app.json`.', $created);
         self::assertStringNotContainsString('`./tsconfig.json`', $kept);
-        self::assertSame('conf/tsconfig.json', (new Filesystem())->readlink($typescriptDirectory . '/tsconfig.json'));
+        self::assertSame('conf/tsconfig.app.json', new Filesystem()->readlink($typescriptDirectory . '/tsconfig.json'));
     }
 
     public function testARepositoryWithoutComposerGetsNoExportLines(): void
@@ -123,7 +125,7 @@ final class ConfigsTest extends TestCase
 
         $this->runMake(['configs'], directory: $typescriptDirectory);
 
-        $gitattributes = (new Filesystem())->readFile($typescriptDirectory . '/.gitattributes');
+        $gitattributes = new Filesystem()->readFile($typescriptDirectory . '/.gitattributes');
 
         self::assertStringNotContainsString('export-ignore', $gitattributes);
         self::assertStringEndsWith("linguist-vendored\n###< brnshkr/config ###\n", $gitattributes);
@@ -136,13 +138,13 @@ final class ConfigsTest extends TestCase
 
         $this->runMake(['configs', 'vscode-extensions'], directory: $typescriptDirectory);
 
-        $withoutSvelte = (new Filesystem())->readFile($extensionsPath);
+        $withoutSvelte = new Filesystem()->readFile($extensionsPath);
 
-        (new Filesystem())->mkdir($typescriptDirectory . '/node_modules/svelte');
+        new Filesystem()->mkdir($typescriptDirectory . '/node_modules/svelte');
         $this->runMake(['configs', 'vscode-extensions'], directory: $typescriptDirectory);
 
         self::assertStringNotContainsString('svelte.svelte-vscode', $withoutSvelte);
-        self::assertStringContainsString("    // Frameworks\n    \"svelte.svelte-vscode\"\n", (new Filesystem())->readFile($extensionsPath));
+        self::assertStringContainsString("    // Frameworks\n    \"svelte.svelte-vscode\"\n", new Filesystem()->readFile($extensionsPath));
     }
 
     public function testTheLaunchConfigurationsFollowTheStacks(): void
@@ -153,8 +155,27 @@ final class ConfigsTest extends TestCase
         $this->runMake(['configs', 'launch'], directory: $configsDirectory);
         $this->runMake(['configs', 'launch'], directory: $typescriptDirectory);
 
-        self::assertSame(['PHP: listen for Xdebug'], self::readLaunchNames($configsDirectory));
-        self::assertSame(['Bun: attach', 'Bun: launch current file'], self::readLaunchNames($typescriptDirectory));
+        $configurations = self::readLaunchConfigurations($configsDirectory);
+
+        $this->runMake(['configs', 'launch', '_SERVICE_DIRECTORY=/var/www/html'], directory: $configsDirectory);
+
+        $serviceConfigurations = self::readLaunchConfigurations($configsDirectory);
+
+        self::assertSame(['PHP: listen for Xdebug'], array_column($configurations, 'name'));
+        self::assertSame(['${workspaceFolder}' => '${workspaceFolder}'], $configurations[0]['pathMappings'] ?? null);
+
+        self::assertSame(
+            [
+                '/var/www/html'      => '${workspaceFolder}',
+                '${workspaceFolder}' => '${workspaceFolder}',
+            ],
+            $serviceConfigurations[0]['pathMappings'] ?? null,
+        );
+
+        self::assertSame(
+            ['Bun: attach', 'Bun: launch current file'],
+            array_column(self::readLaunchConfigurations($typescriptDirectory), 'name'),
+        );
     }
 
     public function testAiWritesTheAgentFiles(): void
@@ -221,6 +242,7 @@ final class ConfigsTest extends TestCase
             'permissions' => [
                 'allow' => [
                     'Bash(bun run build:*)',
+                    'Bash(make phpstan:*)',
                 ],
                 'ask' => [
                     'Bash(make pest-update:*)',
@@ -246,23 +268,27 @@ final class ConfigsTest extends TestCase
         self::assertSame('opus', $settings['model'] ?? null);
         self::assertSame($defaultPermissions['deny'] ?? null, $settingsPermissions['deny'] ?? null);
         self::assertSame('Bash(bun run build:*)', $allowedEntries[0] ?? null);
-        self::assertContains('Bash(make pest-update:*)', $allowedEntries);
-        self::assertContains('Bash(make phpstan:*)', $allowedEntries);
-        self::assertNotContains('Bash(make eslint:*)', $allowedEntries);
+        self::assertContains('Bash(make pest-update *)', $allowedEntries);
+        self::assertNotContains('Bash(make pest-update:*)', [...$allowedEntries, ...$askedEntries]);
+        self::assertSame('Bash(make phpstan *)', $allowedEntries[1] ?? null);
+        self::assertCount(1, array_keys($allowedEntries, 'Bash(make phpstan *)', true));
+        self::assertNotContains('Bash(make phpstan:*)', $allowedEntries);
+        self::assertNotContains('Bash(make eslint *)', $allowedEntries);
+        self::assertNotContains('Bash(make vitest-update *)', [...$allowedEntries, ...$askedEntries]);
         self::assertNotContains('Bash(make vitest-update:*)', [...$allowedEntries, ...$askedEntries]);
-        self::assertContains('Bash(make phpstan-debug:*)', $askedEntries);
-        self::assertNotContains('Bash(make vitest-coverage:*)', $askedEntries);
+        self::assertContains('Bash(make phpstan-debug *)', $askedEntries);
+        self::assertNotContains('Bash(make vitest-coverage *)', $askedEntries);
     }
 
     public function testAComposerProjectWithoutMarkersGetsTheBlockAheadOfItsOwnLines(): void
     {
         $configsDirectory = $this->getFixtureCopy(self::CONFIGS_DIRECTORY);
 
-        (new Filesystem())->dumpFile($configsDirectory . '/.gitattributes', "*.png binary\n");
+        new Filesystem()->dumpFile($configsDirectory . '/.gitattributes', "*.png binary\n");
 
         $this->runMake(['configs'], directory: $configsDirectory);
 
-        $gitattributes = (new Filesystem())->readFile($configsDirectory . '/.gitattributes');
+        $gitattributes = new Filesystem()->readFile($configsDirectory . '/.gitattributes');
 
         self::assertStringStartsWith("###> brnshkr/config ###\n", $gitattributes);
         self::assertMatchesRegularExpression('/^\/composer\.json\s+-export-ignore$/m', $gitattributes);
@@ -332,8 +358,8 @@ final class ConfigsTest extends TestCase
         $this->runMake(['configs'], ['LN' => 'false'], $typescriptDirectory);
 
         self::assertStringContainsString(
-            '"extends": "./conf/tsconfig.json"',
-            (new Filesystem())->readFile($typescriptDirectory . '/tsconfig.json'),
+            '"extends": "./conf/tsconfig.app.json"',
+            new Filesystem()->readFile($typescriptDirectory . '/tsconfig.json'),
         );
     }
 
@@ -373,7 +399,7 @@ final class ConfigsTest extends TestCase
 
         $this->runMake(['configs', 'local'], directory: $configsDirectory);
 
-        $privateHalf = (new Filesystem())->readFile($configsDirectory . '/conf/php-cs-fixer.php');
+        $privateHalf = new Filesystem()->readFile($configsDirectory . '/conf/php-cs-fixer.php');
 
         self::assertStringContainsString("/**\n * @internal App\n */\nreturn PhpCsFixer::getConfig();", $privateHalf);
         self::assertFileDoesNotExist($configsDirectory . '/conf/php-cs-fixer.dist.php');
@@ -409,7 +435,7 @@ final class ConfigsTest extends TestCase
     {
         $configsDirectory = $this->getFixtureCopy(self::CONFIGS_DIRECTORY);
 
-        (new Filesystem())->dumpFile($configsDirectory . '/conf/phpunit.dist.xml', '<phpunit bootstrap="../tests/bootstrap.php"/>');
+        new Filesystem()->dumpFile($configsDirectory . '/conf/phpunit.dist.xml', '<phpunit bootstrap="../tests/bootstrap.php"/>');
         $this->runMake(['configs', 'local'], directory: $configsDirectory);
 
         self::assertFileEquals(
@@ -449,7 +475,7 @@ final class ConfigsTest extends TestCase
         $layoutDirectory = $this->getFixtureCopy(self::LAYOUT_DIRECTORY);
         $templatePath    = $layoutDirectory . '/tools/conf/phpunit.dist.xml.example';
 
-        (new Filesystem())->dumpFile($templatePath, '<phpunit bootstrap="../../lib/autoload.php"/>');
+        new Filesystem()->dumpFile($templatePath, '<phpunit bootstrap="../../lib/autoload.php"/>');
 
         $this->runMake(['configs', 'phpunit.dist.xml'], self::MOVED_DIRECTORIES, $layoutDirectory);
 
@@ -460,7 +486,7 @@ final class ConfigsTest extends TestCase
     {
         $layoutDirectory = $this->getFixtureCopy(self::LAYOUT_DIRECTORY);
 
-        (new Filesystem())->copy(
+        new Filesystem()->copy(
             self::PROJECT_DIRECTORY . '/conf/phpunit.dist.xml',
             $layoutDirectory . '/lib/' . self::getPackageFullName() . '/conf/phpunit.dist.xml',
         );
@@ -496,7 +522,7 @@ final class ConfigsTest extends TestCase
     {
         $vendorDirectory = $this->getFixtureCopy(self::VENDOR_DIRECTORY);
 
-        (new Filesystem())->touch($vendorDirectory . '/vendor/' . self::getPackageFullName() . '/conf/phpstan.php');
+        new Filesystem()->touch($vendorDirectory . '/vendor/' . self::getPackageFullName() . '/conf/phpstan.php');
 
         $resolved = $this->runMake(['help', 'resolve', 'vv'], ['VALUE_WIDTH' => '200'], $vendorDirectory);
 
@@ -541,7 +567,7 @@ final class ConfigsTest extends TestCase
         $configsDirectory = $this->getFixtureCopy(self::CONFIGS_DIRECTORY);
         $resolve          = ['help', 'resolve', 'vv', 'VALUE_WIDTH=200'];
 
-        (new Filesystem())->touch([
+        new Filesystem()->touch([
             $configsDirectory . '/.env.prod',
             $configsDirectory . '/conf/phpstan.dist.php',
             $configsDirectory . '/conf/phpstan.php',
@@ -562,7 +588,7 @@ final class ConfigsTest extends TestCase
 
         self::assertStringContainsString(
             "/conf/phpstan.dev.php\n/conf/phpstan.php\n/conf/phpstan.prod.php\n",
-            (new Filesystem())->readFile($configsDirectory . '/.gitignore'),
+            new Filesystem()->readFile($configsDirectory . '/.gitignore'),
         );
     }
 
@@ -709,7 +735,7 @@ final class ConfigsTest extends TestCase
 
         $this->runMake(['configs', 'vscode-settings'], ['CACHE_DIR' => 'acme-cache'], $composerDirectory);
 
-        $settings = (new Filesystem())->readFile($composerDirectory . '/.vscode/settings.json');
+        $settings = new Filesystem()->readFile($composerDirectory . '/.vscode/settings.json');
 
         self::assertStringContainsString('"phpstan.binPath": "./tools/bin/phpstan"', $settings);
         self::assertStringContainsString('"**/acme-cache/**": true,', $settings);
@@ -783,7 +809,7 @@ final class ConfigsTest extends TestCase
         $descriptions = [];
         $filesystem   = new Filesystem();
 
-        $finder = (new Finder())
+        $finder = new Finder()
             ->in($fixtureDirectory)
             ->files()
             ->ignoreDotFiles(false)
@@ -820,19 +846,20 @@ final class ConfigsTest extends TestCase
     }
 
     /**
-     * @return list<mixed>
+     * @return list<array<array-key, mixed>>
      */
-    private static function readLaunchNames(string $directory): array
+    private static function readLaunchConfigurations(string $directory): array
     {
         $launch = Json::decode(Str::replaceMatches(
-            (new Filesystem())->readFile($directory . '/.vscode/launch.json'),
+            new Filesystem()->readFile($directory . '/.vscode/launch.json'),
             '/^ *\/\/[^\n]*$/m',
             static fn (): string => '',
         ));
 
         self::assertIsArray($launch['configurations'] ?? null);
+        self::assertContainsOnlyArray($launch['configurations']);
 
-        return array_column($launch['configurations'], 'name');
+        return array_values($launch['configurations']);
     }
 
     /**
@@ -841,7 +868,7 @@ final class ConfigsTest extends TestCase
     private static function readAgentImports(string $directory): array
     {
         return array_column(
-            Str::matchAll((new Filesystem())->readFile($directory . '/AGENTS.md'), '/^@.*\/ai\/(?<path>\S+) {2}$/m'),
+            Str::matchAll(new Filesystem()->readFile($directory . '/AGENTS.md'), '/^@.*\/ai\/(?<path>\S+) {2}$/m'),
             'path',
         );
     }
@@ -851,6 +878,6 @@ final class ConfigsTest extends TestCase
      */
     private static function getRelativePaths(string $configPath): array
     {
-        return array_column(Str::matchAll((new Filesystem())->readFile($configPath), '/[">](?<path>\.\.\/[^"<]*)/'), 'path');
+        return array_column(Str::matchAll(new Filesystem()->readFile($configPath), '/[">](?<path>\.\.\/[^"<]*)/'), 'path');
     }
 }

@@ -9,8 +9,8 @@ the linters only when there are files for them to read.
 | `composer` | Runs `composer`. `composer-pack` packs your package into `./.local`. |
 | `php-cs-fixer` | Fixes the PHP coding style. |
 | `phpstan` | Fixes and analyzes the PHP code. |
-| `phpunit` | Runs the tests with Pest if it is installed, PHPUnit otherwise. |
-| `pest` | Runs the tests with Pest. |
+| `phpunit` | Runs the tests with Pest if it is installed, PHPUnit otherwise. With `TEST_COVERAGE` on, `make test` runs `phpunit-coverage` instead where Xdebug or PCOV is loaded. |
+| `pest` | Runs the tests with Pest. `pest-mutate` adds `PEST_MUTATE_FLAGS`. |
 | `rector` | Refactors the PHP code. |
 | `twig-cs-fixer` | Fixes the Twig coding style. |
 

@@ -106,7 +106,8 @@ final class Architecture
 {
     use ArchitectureRuleTrait;
 
-    private const string DEFAULT_ROOT = 'App';
+    private const string DEFAULT_ROOT              = 'App';
+    private const string LARAVEL_EXCEPTION_SEGMENT = 'Exceptions';
 
     private function __construct() {}
 
@@ -138,40 +139,7 @@ final class Architecture
         ?array $developmentPackages = null,
         array $except = [],
     ): array {
-        $composerJson           = ComposerJson::forProjectUsingThisLibrary();
-        $root                   = self::resolveRoot($root);
-        $developmentNamespaces  = self::normalizeNamespaces($developmentNamespaces ?? $composerJson->getDevelopmentNamespaces());
-        $developmentPackages    = self::normalizeNamespaces($developmentPackages ?? $composerJson->getDevelopmentOnlyPackageNamespaces());
-        $hostProvidedNamespaces = $composerJson->getHostProvidedNamespaces();
-
-        $forbiddenNamespaces = array_values(array_diff(
-            $developmentPackages,
-            self::normalizeNamespaces([...$hostProvidedNamespaces, ...$except]),
-        ));
-
-        $services = [
-            PhpStan::configurePhpAtTest(ExceptionPlacementTest::class, [
-                'root'               => $root,
-                'excludedNamespaces' => $developmentNamespaces,
-            ]),
-        ];
-
-        if ($developmentNamespaces !== []) {
-            $services[] = PhpStan::configurePhpAtTest(NoTestDependencyTest::class, [
-                'root'                  => $root,
-                'developmentNamespaces' => $developmentNamespaces,
-            ]);
-        }
-
-        if ($forbiddenNamespaces !== []) {
-            $services[] = PhpStan::configurePhpAtTest(NoDevelopmentDependencyTest::class, [
-                'root'                => $root,
-                'forbiddenNamespaces' => $forbiddenNamespaces,
-                'excludedNamespaces'  => $developmentNamespaces,
-            ]);
-        }
-
-        return $services;
+        return self::buildBaseline($root, $developmentNamespaces, $developmentPackages, $except);
     }
 
     /**
@@ -639,7 +607,7 @@ final class Architecture
         $root = self::resolveRoot($root);
 
         return [
-            ...self::packageBase($root, $application, $except),
+            ...self::packageBase($root, $application, $except, self::LARAVEL_EXCEPTION_SEGMENT),
             ...self::laravelBase([$root]),
         ];
     }
@@ -785,7 +753,7 @@ final class Architecture
         self::assertNonEmptyModuleNames($modules);
         self::assertUniqueModuleNames($modules);
 
-        return [...self::baseline($root, except: $except), ...self::buildPresetServices(
+        return [...self::buildBaseline($root, except: $except, exceptionSegment: self::LARAVEL_EXCEPTION_SEGMENT), ...self::buildPresetServices(
             $root,
             $modules,
             self::laravelBase(...),
@@ -849,6 +817,64 @@ final class Architecture
                 return $services;
             },
         )];
+    }
+
+    /**
+     * @param ?non-empty-string $root
+     * @param ?list<non-empty-string> $developmentNamespaces
+     * @param ?list<non-empty-string> $developmentPackages
+     * @param list<non-empty-string> $except
+     * @param ?non-empty-string $exceptionSegment
+     *
+     * @return non-empty-list<PhpAtService>
+     *
+     * @throws InvalidArgumentException
+     * @throws RuntimeException
+     */
+    private static function buildBaseline(
+        ?string $root = null,
+        ?array $developmentNamespaces = null,
+        ?array $developmentPackages = null,
+        array $except = [],
+        ?string $exceptionSegment = null,
+    ): array {
+        $composerJson           = ComposerJson::forProjectUsingThisLibrary();
+        $root                   = self::resolveRoot($root);
+        $developmentNamespaces  = self::normalizeNamespaces($developmentNamespaces ?? $composerJson->getDevelopmentNamespaces());
+        $developmentPackages    = self::normalizeNamespaces($developmentPackages ?? $composerJson->getDevelopmentOnlyPackageNamespaces());
+        $hostProvidedNamespaces = $composerJson->getHostProvidedNamespaces();
+
+        $forbiddenNamespaces = array_values(array_diff(
+            $developmentPackages,
+            self::normalizeNamespaces([...$hostProvidedNamespaces, ...$except]),
+        ));
+
+        $services = [
+            PhpStan::configurePhpAtTest(ExceptionPlacementTest::class, [
+                'root'               => $root,
+                'excludedNamespaces' => $developmentNamespaces,
+                ...$exceptionSegment === null
+                    ? []
+                    : ['segment' => $exceptionSegment],
+            ]),
+        ];
+
+        if ($developmentNamespaces !== []) {
+            $services[] = PhpStan::configurePhpAtTest(NoTestDependencyTest::class, [
+                'root'                  => $root,
+                'developmentNamespaces' => $developmentNamespaces,
+            ]);
+        }
+
+        if ($forbiddenNamespaces !== []) {
+            $services[] = PhpStan::configurePhpAtTest(NoDevelopmentDependencyTest::class, [
+                'root'                => $root,
+                'forbiddenNamespaces' => $forbiddenNamespaces,
+                'excludedNamespaces'  => $developmentNamespaces,
+            ]);
+        }
+
+        return $services;
     }
 
     /**
@@ -1024,16 +1050,17 @@ final class Architecture
      * @param non-empty-string $root
      * @param non-empty-string $application
      * @param list<non-empty-string> $except
+     * @param ?non-empty-string $exceptionSegment
      *
      * @return non-empty-list<PhpAtService>
      *
      * @throws InvalidArgumentException
      * @throws RuntimeException
      */
-    private static function packageBase(string $root, string $application, array $except): array
+    private static function packageBase(string $root, string $application, array $except, ?string $exceptionSegment = null): array
     {
         return [
-            ...self::baseline($root, except: $except),
+            ...self::buildBaseline($root, except: $except, exceptionSegment: $exceptionSegment),
             PhpStan::configurePhpAtTest(NoApplicationDependencyTest::class, [
                 'root'        => $root,
                 'application' => self::normalizeNonEmptyNamespace($application, 'application'),

@@ -6,8 +6,10 @@ namespace Brnshkr\Config\Tests;
 
 use Brnshkr\Config\ComposerJson;
 use Brnshkr\Config\FencedCode;
+use Brnshkr\Config\File;
 use Brnshkr\Config\Json;
 use Brnshkr\Config\Str;
+use Brnshkr\Config\Tests\Trait\TemporaryRootTrait;
 use Closure;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -15,6 +17,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 
 use function array_map;
+use function is_file;
 use function sprintf;
 
 /**
@@ -22,10 +25,13 @@ use function sprintf;
  */
 #[CoversClass(FencedCode::class)]
 #[UsesClass(ComposerJson::class)]
+#[UsesClass(File::class)]
 #[UsesClass(Json::class)]
 #[UsesClass(Str::class)]
 final class FencedCodeTest extends TestCase
 {
+    use TemporaryRootTrait;
+
     /**
      * @param list<array{string, int}> $expectedFences
      */
@@ -566,6 +572,24 @@ final class FencedCodeTest extends TestCase
                 \t```
                 MD,
         ];
+    }
+
+    public function testAScratchFileInASubdirectoryLeavesNothingBehind(): void
+    {
+        $baseDirectory = $this->createTemporaryRoot('fenced-code-');
+
+        $scratchDirectory = FencedCode::runInScratchDirectory(
+            $baseDirectory,
+            'tests/EmailTest.php',
+            FencedCode::OPENING_TAG,
+            static fn (string $scratchDirectory): ?string => is_file($scratchDirectory . '/tests/EmailTest.php')
+                ? $scratchDirectory
+                : null,
+        );
+
+        self::assertIsString($scratchDirectory);
+        self::assertDirectoryDoesNotExist($scratchDirectory);
+        self::assertDirectoryExists($baseDirectory . '/' . FencedCode::SCRATCH_DIRECTORY);
     }
 
     /**

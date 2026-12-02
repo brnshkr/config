@@ -150,7 +150,7 @@ final class Rector
             ->withCache(ProjectDirectory::getCache() . '/rector.cache')
             ->withRootFiles()
             ->withFileExtensions(self::PROCESSED_FILE_EXTENSIONS)
-            ->withSets([self::FENCED_CODE_SET])
+            ->withSets(Package::CommonMark->isInstalled() ? [self::FENCED_CODE_SET] : [])
             ->withPhpSets()
             ->withAttributesSets()
             ->withPreparedSets(

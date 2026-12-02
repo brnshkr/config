@@ -20,6 +20,7 @@ Prefer them over raw tool commands when the user is checking, fixing or testing 
 - `--arguments` passes files or flags on to the tool: `--tool=eslint --arguments='./src/user.ts'`.
 - A boolean is a bare flag. A value with spaces or newlines goes in `ARGS`, with each `$` written `$$`:
   `make mate ARGS='tools:call brnshkr-commitlint-check "--message=feat(user): add login"'`.
+- Leave out `--format`. The default answers in TOON when `helgesverre/toon` is installed, the smallest output.
 - `brnshkr-quality-check` rejects an unknown `--tool` and lists this project's tools.
 - `rector-preview` and `rector-apply` take `--configuration` with `rector`'s `configFile` from `brnshkr-module-list`.
 - With a `TARGET_PREFIX`, `make mate` reads `make <prefix>-mate`.

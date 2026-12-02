@@ -278,7 +278,7 @@ final class FencedCodeRector extends AbstractRector implements ConfigurableRecto
     private function refactorFencedCodes(string $text, array $fencedCodes, int $firstLine): string
     {
         foreach (array_reverse(FencedCode::filterByLanguage($fencedCodes, FencedCode::LANGUAGE_PHP)) as $fencedCode) {
-            $refactoredCode = $this->refactorCode($fencedCode->code, $firstLine + $fencedCode->firstLineIndex);
+            $refactoredCode = $this->refactorCode($fencedCode, $firstLine + $fencedCode->firstLineIndex);
 
             if ($refactoredCode !== null && $refactoredCode !== $fencedCode->code) {
                 $text = $fencedCode->replaceIn($text, $refactoredCode);
@@ -288,24 +288,25 @@ final class FencedCodeRector extends AbstractRector implements ConfigurableRecto
         return $text;
     }
 
-    private function refactorCode(string $code, int $codeLine): ?string
+    private function refactorCode(FencedCode $fencedCode, int $codeLine): ?string
     {
         $rectorNodeTraverser = $this->rectorNodeTraverser;
 
-        if (!$rectorNodeTraverser instanceof RectorNodeTraverser || !FencedCode::isParsablePhp($code)) {
+        if (!$rectorNodeTraverser instanceof RectorNodeTraverser || !FencedCode::isParsablePhp($fencedCode->code)) {
             return null;
         }
 
-        $fenceCode = FencedCode::OPENING_TAG . $code;
+        $fenceCode     = FencedCode::OPENING_TAG . $fencedCode->code;
+        $fenceFilePath = $fencedCode->filePath ?? self::FENCE_FILE_NAME;
 
         return FencedCode::runInScratchDirectory(
             self::getCacheDirectory(),
-            self::FENCE_FILE_NAME,
+            $fenceFilePath,
             $fenceCode,
-            function (string $scratchDirectory) use ($fenceCode, $codeLine, $rectorNodeTraverser): ?string {
+            function (string $scratchDirectory) use ($fenceCode, $fenceFilePath, $codeLine, $rectorNodeTraverser): ?string {
                 // @phpstan-ignore brnshkr.internalUsage (Rector offers no public way to run its rules on a code block)
                 $outerFile = $this->currentFileProvider->getFile();
-                $fenceFile = new File($scratchDirectory . '/' . self::FENCE_FILE_NAME, $fenceCode);
+                $fenceFile = new File($scratchDirectory . '/' . $fenceFilePath, $fenceCode);
 
                 try {
                     $refactoredCode = $this->refactorFenceFile($fenceFile, $rectorNodeTraverser);

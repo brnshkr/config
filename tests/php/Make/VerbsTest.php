@@ -27,6 +27,7 @@ final class VerbsTest extends TestCase
         $fix       = $this->runMake(['fix'], directory: $directory);
         $check     = $this->runMake(['check'], directory: $directory);
         $test      = $this->runMake(['test'], directory: $directory);
+        $covered   = $this->runMake(['test', 'TEST_COVERAGE=on'], directory: $directory, doExpectFailure: true);
 
         self::assertStringContainsString('php-cs-fixer fix', $fix);
         self::assertStringNotContainsString('--dry-run', $fix);
@@ -37,9 +38,12 @@ final class VerbsTest extends TestCase
         self::assertStringContainsString('phpstan analyze', $check);
         self::assertStringNotContainsString('--fix', $check);
         self::assertStringNotContainsString('phpunit', $check);
-        self::assertStringContainsString('phpunit', $test);
+        self::assertStringContainsString('Running `phpunit`', $test);
+        self::assertStringNotContainsString('phpunit-coverage', $test);
         self::assertStringNotContainsString('php-cs-fixer', $test);
         self::assertStringNotContainsString('phpstan', $test);
+        self::assertStringContainsString('Running `phpunit-coverage`', $covered);
+        self::assertStringContainsString('--coverage-html', $covered);
     }
 
     public function testAProjectAddsItsOwnFixerAnalyzerGroupAndTest(): void

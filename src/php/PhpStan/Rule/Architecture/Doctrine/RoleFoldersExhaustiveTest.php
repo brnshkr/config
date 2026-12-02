@@ -32,6 +32,7 @@ final readonly class RoleFoldersExhaustiveTest
 
     public const array DEFAULT_ALLOWED_FOLDERS = [
         'Entity',
+        'Exception',
         'Repository',
     ];
 

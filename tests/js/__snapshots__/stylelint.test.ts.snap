@@ -1465,6 +1465,13 @@ exports[`expected stylelint config > base: 1.css 1`] = `
     ],
     "no-invalid-position-declaration": [
       true,
+      {
+        "ignoreAtRules": [
+          "utility",
+          "variant",
+          "mixin",
+        ],
+      },
     ],
     "no-irregular-whitespace": [
       true,
@@ -2971,14 +2978,6 @@ exports[`expected stylelint config > diff: 2.scss (from 1.css) 1`] = `
           "ignoreAtRules": [
             "use",
             "forward",
-          ],
-        },
-      ],
-      "no-invalid-position-declaration": [
-        true,
-        {
-          "ignoreAtRules": [
-            "mixin",
           ],
         },
       ],

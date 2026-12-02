@@ -254,7 +254,7 @@ and use the defaults of this package without one.
 | Stylelint | `@brnshkr/config/stylelint` | `make stylelint` | `./conf/stylelint.dist.mjs` |
 | markdownlint | `@brnshkr/config/markdownlint` | `make markdownlint` | `./conf/markdownlint.dist.mjs` |
 | commitlint | `@brnshkr/config/commitlint` | `make commitlint` | `./conf/commitlint.dist.mjs` |
-| TypeScript | `@brnshkr/config/conf/tsconfig.json` | `make typescript` | `./tsconfig.json` |
+| TypeScript | `@brnshkr/config/conf/tsconfig.base.json` | `make typescript` | `./tsconfig.json` |
 | Vitest | `@brnshkr/config/vitest` | `make vitest` | `./conf/vitest.dist.mjs` |
 | PHP CS Fixer | `Brnshkr\Config\PhpCsFixer` | `make php-cs-fixer` | `./conf/php-cs-fixer.dist.php` |
 | Rector | `Brnshkr\Config\Rector` | `make rector` | `./conf/rector.dist.php` |

@@ -30,6 +30,7 @@ exports[`expected markdownlint config 1`] = `
         "Rector",
         "Stylelint",
         "Symfony",
+        "Tailwind",
         "Tempest",
         "Twig",
         "Xdebug",

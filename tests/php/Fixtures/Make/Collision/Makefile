@@ -6,3 +6,5 @@ include ../../../../../conf/Makefile
 
 fixtures:
 	@echo collision
+
+help: export ACME_HELP := on

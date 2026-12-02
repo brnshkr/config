@@ -240,6 +240,7 @@ is_in_scripts && /"build"[ \t]*:/ { has_build_script = 1 }
 is_in_scripts && /^[ \t]*}|}[ \t]*,?[ \t]*$$/ { is_in_scripts = 0 }
 FILENAME ~ /package[.]json$$/ && match($$0, /"packageManager"[[:space:]]*:[[:space:]]*"[^"@]*/) {
 	package_manager = substr($$0, RSTART, RLENGTH); sub(/^[^:]*:[[:space:]]*"/, "", package_manager)
+	if (match($$0, /"packageManager"[[:space:]]*:[[:space:]]*"[^"@]*@[0-9]+/)) { package_manager_major = substr($$0, RSTART, RLENGTH); sub(/.*@/, "", package_manager_major) }
 }
 FILENAME ~ /composer[.]json$$/ && match($$0, /"vendor-dir"[[:space:]]*:[[:space:]]*"[^"]*"/) {
 	vendor_directory = substr($$0, RSTART, RLENGTH); sub(/^[^:]*:[[:space:]]*"/, "", vendor_directory); sub(/"$$/, "", vendor_directory)
@@ -251,7 +252,7 @@ END {
 	if (vendor_directory == "") vendor_directory = "vendor"
 	if (bin_directory == "") bin_directory = vendor_directory "/bin"
 	sub(/\{\$$vendor-dir\}/, vendor_directory, bin_directory)
-	print vendor_directory, bin_directory, has_build_script + 0, (package_manager == "" ? "-" : package_manager), found_name
+	print vendor_directory, bin_directory, has_build_script + 0, (package_manager == "" ? "-" : package_manager), (package_manager_major == "" ? "-" : package_manager_major), found_name
 }
 endef
 
@@ -260,7 +261,7 @@ _MANIFEST = $(eval _MANIFEST := $$(firstword $$(wildcard $$(CURDIR)/package.json
 _MANIFEST_FACTS = $(eval _MANIFEST_FACTS := $$(if $$(_MANIFEST),$$(shell $$(or $$(AWK),awk) -v _MANIFEST='$$(_MANIFEST)' $$(call _quote_program,$$(_MANIFEST_AWK)) \
 	$$(_MANIFEST) $$(filter-out $$(_MANIFEST),$$(wildcard $$(CURDIR)/composer.json))),vendor vendor/bin))$(_MANIFEST_FACTS)
 
-_MANIFEST_NAME = $(word 5,$(_MANIFEST_FACTS))
+_MANIFEST_NAME = $(word 6,$(_MANIFEST_FACTS))
 
 _CONTROL_CHARACTERS := $(shell printf '\001 \002 \003 \004 \005 \006 \007 \010 \016 \017 \020 \021 \022 \023 \024 \025 \026 \027 \030 \031 \032 \033 \034 \035 \036 \037 \177')
 
@@ -753,7 +754,7 @@ GIT_HOOKS ?= $(if $(_HAS_COMMITLINT),commit-msg=$(call _target,commitlint))#~~ g
 SHELL          := $(if $(filter-out default,$(origin SHELL)),$(SHELL),/bin/sh)#~~ shell the recipes run in
 PHP            ?= $(RUN) php#~~ command that runs `php`
 NODE           ?= node#~~ command that runs `node`
-JS_EXEC        ?= $(if $(_HAS_BUN),$(BUN) $(BUN_FLAGS) x,$(RUN) $(_JS_PACKAGE_MANAGER) exec$(if $(filter npm,$(_JS_PACKAGE_MANAGER)), --no --))#~~ command that runs a JavaScript tool, picked from `packageManager` or the lock file
+JS_EXEC        ?= $(if $(_HAS_BUN),$(BUN) $(BUN_FLAGS) x,$(RUN) $(_JS_PACKAGE_MANAGER) $(if $(_IS_YARN_BERRY),run -B,exec$(if $(filter npm,$(_JS_PACKAGE_MANAGER)), --no --)))#~~ command that runs a JavaScript tool, picked from `packageManager` or the lock file
 DOCKER         ?= docker#~~ command that runs `docker`
 DOCKER_COMPOSE ?= $(DOCKER) compose#~~ command that runs `compose`
 
@@ -1269,6 +1270,15 @@ _JS_PACKAGE_MANAGER = $(or \
 	bun \
 )
 
+_JS_PACKAGE_MANAGER_MAJOR := $(filter-out -,$(word 5,$(_MANIFEST_FACTS)))
+
+_IS_YARN_BERRY := $(and \
+	$(filter yarn,$(_JS_PACKAGE_MANAGER)), \
+	$(strip $(if $(_JS_PACKAGE_MANAGER_MAJOR) \
+		,$(filter-out 1,$(_JS_PACKAGE_MANAGER_MAJOR)) \
+		,$(if $(wildcard $(CURDIR)/yarn.lock),$(shell $(AWK) 'NR > 10 { exit } /^__metadata:/ { print 1; exit }' '$(CURDIR)/yarn.lock')))) \
+)
+
 _DOTENV_PATHS := $(if $(_DOTENV_BASE),$(wildcard $(_DOTENV_BASE) $(_DOTENV_BASE).local $(foreach \
 	STAGE,$(DOTENV_STAGES),$(_DOTENV_BASE).$(STAGE) $(_DOTENV_BASE).$(STAGE).local)))
 
@@ -1499,6 +1509,7 @@ _TARGET_SOURCES := $(shell $(AWK) -v _PREFIX='$(_TARGET_PREFIX)' -v _CURDIR='$(C
 	{ while (match($$0, /\$$\(call _target,[a-zA-Z0-9_.-]+\)/)) \
 		$$0 = substr($$0, 1, RSTART - 1) "@" substr($$0, RSTART + 15, RLENGTH - 16) substr($$0, RSTART + RLENGTH) } \
 	{ gsub(/\$$\(_TARGET_PREFIX\)/, _PREFIX) } \
+	/^@?[a-zA-Z0-9_.-]+([[:space:]]+@?[a-zA-Z0-9_.-]+)*:[[:space:]]*((export|override|private|unexport)[[:space:]]+)*[a-zA-Z0-9_.-]+[[:space:]]*(::?:?|[+?!])?=/ { next } \
 	/^@?[a-zA-Z0-9_.-]+([[:space:]]+@?[a-zA-Z0-9_.-]+)*:([^=]|$$)/ { \
 		count = split(substr($$0, 1, index($$0, ":") - 1), ns, /[[:space:]]+/); \
 		for (i = 1; i <= count; i += 1) \
@@ -2101,11 +2112,16 @@ $(call _target,audit): #~~ checks locked dependencies for known vulnerabilities
 	+$(DEBUG_PREFIX)$(call _run_summarized,$(_AUDITS))
 endif
 
-TEST_TARGETS ?= #v #~~ this project's own targets, run by `test`
+TEST_TARGETS     ?= #v #~~ this project's own targets, run by `test`
+TEST_COVERAGE    ?= #v #~~ whether `test` runs `phpunit-coverage` instead of `phpunit` where Xdebug or PCOV is loaded
+_IS_TEST_COVERAGE = $(filter-out $(_FALSE),$(TEST_COVERAGE))
 
 ifneq ($(_HAS_TEST),)
 $(call _target,test): #~~ runs the tests of every stack this project has
-	+$(DEBUG_PREFIX)$(call _run_summarized,$(_TESTS) $(TEST_TARGETS))
+	+$(DEBUG_PREFIX)targets='$(_TESTS) $(TEST_TARGETS)'; $(if $(and $(_PHPUNIT_NAME),$(_IS_TEST_COVERAGE)),if \
+		$(MAKE) $(_VERB_FLAGS) _$(_TARGET_PREFIX)coverage-driver >/dev/null 2>&1; then \
+		targets='$(patsubst $(call _target,phpunit),$(call _target,phpunit-coverage),$(_TESTS)) $(TEST_TARGETS)'; fi;) \
+	$(call _run_summarized,$$targets)
 endif
 
 ifneq ($(_HAS_TEST_UPDATE),)
@@ -3354,6 +3370,7 @@ _$(_TARGET_PREFIX)composer-install:
 ifneq ($(_HAS_PHPUNIT),) # phpunit
 
 PEST                          ?= $(RUN) $(_PEST_BINARY)#vvv #~~ command that runs `pest`
+PEST_MUTATE_FLAGS             ?= --mutate#vvv #~~ flags `pest-mutate` passes to `pest`
 PHP_UNIT                      ?= $(if $(wildcard $(CURDIR)/$(_COMPOSER_BIN_DIR)/pest),$(PEST),$(RUN) $(APP_DIR)/$(_COMPOSER_BIN_DIR)/phpunit)#v #~~ command that runs the tests, Pest when installed
 PHP_UNIT_CONFIG               ?= $(call _config,$(APP_DIR)/$(_CONFIG_DIR)/phpunit.xml $(APP_DIR)/$(_CONFIG_DIR)/phpunit.dist.xml,php)#v #~~ path to the test runner config
 PHP_UNIT_FLAGS                ?= $(if $(_IS_DEBUG),--debug) $(if $(_IS_NO_COLOR),--colors=never,$(if $(_IS_PARALLEL),--colors=always))#v #~~ additional flags passed to the test runner
@@ -3394,6 +3411,13 @@ _$(_TARGET_PREFIX)assert-pest:
 		exit $(BRNSHKR_CONFIG_ERROR_CODE); \
 	}
 
+_$(_TARGET_PREFIX)coverage-driver:
+ifneq ($(_TEST_STAGE_TO_ENTER),) # test stage
+	+$(DEBUG_PREFIX)$(call _run_in_stage,$(_TEST_STAGE_TO_ENTER),$@)
+else
+	$(TRACE_PREFIX)$(PHP) -r 'exit(extension_loaded("xdebug") || extension_loaded("pcov") ? 0 : 1);'
+endif # /test stage
+
 $(call _target,pest): PHP_UNIT  = $(PEST)
 $(call _target,pest): _GOAL    := $(call _target,pest)
 $(call _target,pest): _$(_TARGET_PREFIX)assert-pest $(call _target,phpunit) #~~ runs the PHP tests through `pest` in particular #vvv
@@ -3405,6 +3429,13 @@ $(call _target,pest-coverage): _$(_TARGET_PREFIX)assert-pest $(call _target,phpu
 $(call _target,pest-debug): PHP_UNIT  = $(PEST)
 $(call _target,pest-debug): _GOAL    := $(call _target,pest-debug)
 $(call _target,pest-debug): _$(_TARGET_PREFIX)assert-pest $(call _target,phpunit) #~~ runs them through `pest` with debugging information #vvv
+
+$(call _target,pest-mutate): PHP_UNIT            = $(PEST)
+$(call _target,pest-mutate): PHP_UNIT_FLAGS     += $(PEST_MUTATE_FLAGS)
+$(call _target,pest-mutate): _FORWARDED_KEYS    += XDEBUG_MODE
+$(call _target,pest-mutate): export XDEBUG_MODE  = coverage
+$(call _target,pest-mutate): _GOAL              := $(call _target,pest-mutate)
+$(call _target,pest-mutate): _$(_TARGET_PREFIX)assert-pest $(call _target,phpunit) #~~ runs them through `pest` with mutation testing #vvv
 
 $(call _target,pest-list): PHP_UNIT  = $(PEST)
 $(call _target,pest-list): _GOAL    := $(call _target,pest-list)
@@ -3425,6 +3456,8 @@ else
 	$(TRACE_PREFIX)$(call _spinner,$(PHP_UNIT) --configuration $(_PHP_UNIT_RUN_CONFIG) $(PHP_UNIT_FLAGS) $(_PHP_UNIT_GROUP_FLAGS) $(_DEBUG_FLAG) $(ARGS))
 endif # /test stage
 
+$(call _target,phpunit-coverage): _FORWARDED_KEYS    += XDEBUG_MODE
+$(call _target,phpunit-coverage): export XDEBUG_MODE  = coverage
 $(call _target,phpunit-coverage): #~~ runs the PHP tests and reports how much source they reach #v
 ifneq ($(_TEST_STAGE_TO_ENTER),) # test stage
 	+$(DEBUG_PREFIX)$(call _run_in_stage,$(_TEST_STAGE_TO_ENTER),$(_GOAL))
@@ -3927,7 +3960,7 @@ TYPESCRIPT_CONFIG     ?= $(APP_DIR)/tsconfig.json#v #~~ path to the `tsc` projec
 TYPESCRIPT_FLAGS      ?= --noEmit $(if $(_IS_DEBUG),--extendedDiagnostics)#v #~~ additional flags passed to `tsc`
 TYPESCRIPT_EXTENSIONS ?= $(_TYPESCRIPT_EXTENSIONS)#vv #~~ extensions `tsc` type checks
 
-_TYPESCRIPT_PROJECT := $(APP_DIR)/$(_CONFIG_DIR)/tsconfig.json
+_TYPESCRIPT_PROJECT := $(APP_DIR)/$(_CONFIG_DIR)/tsconfig.app.json
 
 _PLAIN_CONFIGS  += $(call _when_in_project,$(_TYPESCRIPT_PROJECT),$(TYPESCRIPT_EXTENSIONS))
 _LINKED_CONFIGS += $(call _when_in_project,$(call _host_path,$(TYPESCRIPT_CONFIG))|$(call _host_path,$(_TYPESCRIPT_PROJECT)),$(TYPESCRIPT_EXTENSIONS))
@@ -4486,11 +4519,11 @@ status=$$?;
 exit "$$status"
 endef
 
-_INTERRUPT_SCRIPT = $(subst $(_NEWLINE), ,$(_INTERRUPT_SCRIPT_SOURCE))
+_INTERRUPT_SCRIPT    = $(subst $(_NEWLINE), ,$(_INTERRUPT_SCRIPT_SOURCE))
+_PROJECT_SHELLFLAGS := $(or $(value .SHELLFLAGS),-c)
 
 ifneq ($(and $(_HAS_CONTAINER),$(filter-out undefined,$(origin .SHELLFLAGS))),)
-_PROJECT_SHELLFLAGS := $(value .SHELLFLAGS)
-.SHELLFLAGS          = -c '$(_INTERRUPT_SCRIPT)' sh
+.SHELLFLAGS = -c '$(_INTERRUPT_SCRIPT)' sh
 endif
 
 #**
@@ -4747,6 +4780,7 @@ case "$$config_path" in \
 		block_anchor='"recommendations"'; block_indent='    '; comment_prefix='// '; \
 		[ -f "$$config_path" ] && [ -n "$$($(TR) -d '{}[:space:]' <"$$config_path")" ] || printf '%s\n' '{' '  "recommendations": [' '  ]' '}' >"$$config_path";; \
 	*/launch.json) $(call _append_stack_entries,2); \
+		$(AWK) -v service_directory='$(_SERVICE_DIRECTORY)' 'index($$0, "\"/app\": ") { if (service_directory == "") next; mapping_index = index($$0, "\"/app\""); $$0 = substr($$0, 1, mapping_index) service_directory substr($$0, mapping_index + 5) } { print }' "$$body_path" >"$$body_path.mapped" && $(MV) "$$body_path.mapped" "$$body_path" || exit $(BRNSHKR_CONFIG_ERROR_CODE); \
 		block_anchor='"configurations"'; block_indent='    '; comment_prefix='// '; deduplication_mode=; \
 		[ -f "$$config_path" ] && [ -n "$$($(TR) -d '{}[:space:]' <"$$config_path")" ] \
 			|| printf '%s\n' '{' '  "version": "0.2.0",' '  "configurations": [' '  ]' '}' >"$$config_path";; \
@@ -5744,6 +5778,20 @@ function get_depth_change(line_text,    character_index, character, depth_delta,
 	}
 	return depth_delta
 }
+function escape_stars(text,    escaped_text, star_index) {
+	while ((star_index = index(text, "*")) > 0) {
+		escaped_text = escaped_text substr(text, 1, star_index - 1) "\\\\*"
+		text = substr(text, star_index + 1)
+	}
+	return escaped_text text
+}
+function normalize_entry(entry) {
+	if (entry !~ /^"Bash[(].*:[*][)]"$$/) return entry
+	return "\"Bash(" escape_stars(substr(entry, 7, length(entry) - 10)) " *)\""
+}
+function get_current_entry(entry) {
+	return (normalize_entry(entry) in list_by_entry) ? normalize_entry(entry) : entry
+}
 function get_make_target(entry) {
 	if (entry !~ /^"Bash[(]make [^ :)]+/) return ""
 	entry = substr(entry, 12)
@@ -5786,11 +5834,15 @@ function is_followed(line_index) {
 	return trim(target_lines[line_index + 1]) !~ /^[}]/
 }
 function is_shipped_elsewhere(line_index,    entry) {
-	entry = strip_comma(trim(target_lines[line_index]))
+	entry = get_current_entry(strip_comma(trim(target_lines[line_index])))
 	return (entry in list_by_entry) && list_by_entry[entry] != list_by_line[line_index]
 }
 function is_pruned(line_index) {
-	return (strip_comma(trim(target_lines[line_index])) in pruned_entries) && list_by_line[line_index] != "deny"
+	return (normalize_entry(strip_comma(trim(target_lines[line_index]))) in pruned_entries) && list_by_line[line_index] != "deny"
+}
+function get_current_line(line_text,    entry) {
+	entry = strip_comma(trim(line_text))
+	return get_current_entry(entry) == entry ? line_text : get_indent(line_text) get_current_entry(entry) (line_text ~ /,[[:space:]]*$$/ ? "," : "")
 }
 FNR == NR {
 	if (get_list_name($$0) != "") {
@@ -5823,7 +5875,7 @@ END {
 			current_list = get_list_name(line_text)
 			start_line_by_list[current_list] = line_index
 		} else if (current_list != "" && trim(line_text) !~ /^]/) {
-			existing_entries[current_list, strip_comma(trim(line_text))] = 1
+			existing_entries[current_list, get_current_entry(strip_comma(trim(line_text)))] = 1
 			list_by_line[line_index] = current_list
 		}
 		depth += get_depth_change(line_text)
@@ -5836,7 +5888,7 @@ END {
 		line_text = target_lines[line_index]
 		if (line_index in list_by_closing_line) add_missing_entries(list_by_closing_line[line_index], get_indent(line_text) "  ")
 		if ((line_index in list_by_line) && (is_shipped_elsewhere(line_index) || is_pruned(line_index))) continue
-		add(line_text)
+		add((line_index in list_by_line) ? get_current_line(line_text) : line_text)
 		if (line_index == permissions_index) add_missing_lists(get_indent(line_text) "  ", is_followed(line_index))
 		if (line_index == root_index && !permissions_index) {
 			add("  \"permissions\": {")
