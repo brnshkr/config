@@ -12,7 +12,7 @@ use PHPat\Test\Builder\BuildStep;
 /**
  * Enforce Doctrine data-fixture placement and base class.
  *
- * Classes extending `Doctrine\Bundle\FixturesBundle\Fixture` must live under `<root>\DataFixtures`,
+ * Classes extending `Doctrine\Bundle\FixturesBundle\Fixture` must live in a `DataFixtures` namespace below `<root>`,
  * and every class in that folder must extend Fixture.
  *
  * @api
@@ -23,7 +23,7 @@ use PHPat\Test\Builder\BuildStep;
  * ```php
  * use Brnshkr\Config\PhpStan;
  *
- * PhpStan::configurePhpAtTest(DataFixtureTest::class, ['root' => 'Acme']);
+ * PhpStan::configurePhpAtTest(DataFixtureTest::class, ['roots' => ['Acme']]);
  * ```
  */
 final readonly class DataFixtureTest
@@ -48,7 +48,7 @@ final readonly class DataFixtureTest
     public function getRules(): iterable
     {
         foreach ($this->roots as $root) {
-            yield self::buildPlacementRule(
+            yield self::buildRolePlacementRule(
                 $root,
                 [Selector::extends('Doctrine\Bundle\FixturesBundle\Fixture')],
                 'DataFixtures',
@@ -56,7 +56,7 @@ final readonly class DataFixtureTest
             );
 
             yield self::buildMustExtendRule(
-                Selector::inNamespace($root . '\DataFixtures'),
+                self::selectInRoleNamespace($root, 'DataFixtures'),
                 'Doctrine\Bundle\FixturesBundle\Fixture',
                 'Data fixtures must extend Doctrine\Bundle\FixturesBundle\Fixture.',
             );

@@ -2,7 +2,7 @@
  * @internal @brnshkr/config/stylelint
  */
 
-import { getScopingRootAtRules, mergeDialects } from '#shared/utils/dialect.ts';
+import { getDeclarationBlockAtRules, getScopingRootAtRules, mergeDialects } from '#shared/utils/dialect.ts';
 import { objectEntries, objectFromEntries, objectKeys } from '#shared/utils/object.ts';
 import { TAILWIND_DIALECT } from '#shared/utils/tailwind.ts';
 
@@ -22,11 +22,14 @@ export const css = (projectDialect: Partial<CssDialect>): Config[] => {
   } = resolvePackages(MODULES.css);
 
   const dialect = mergeDialects([
-    ...(isModuleEnabled(MODULES.tailwind) ? [TAILWIND_DIALECT] : []),
+    ...(isModuleEnabled(MODULES.tailwind)
+      ? [TAILWIND_DIALECT]
+      : []),
     projectDialect,
   ]);
 
   const scopingRootAtRules = getScopingRootAtRules(dialect);
+  const declarationBlockAtRules = getDeclarationBlockAtRules(dialect);
 
   const functionNames = objectKeys(dialect.functions).map(
     (functionName) => functionName.replace('()', ''),
@@ -50,10 +53,17 @@ export const css = (projectDialect: Partial<CssDialect>): Config[] => {
         },
         syntax: {
           atRules: objectFromEntries(objectEntries(dialect.atRules).map(
-            ([name, { prelude, descriptors }]) => <const>[name, {
-              ...(prelude === undefined ? undefined : { prelude }),
-              ...(descriptors === undefined ? undefined : { descriptors }),
-            }],
+            ([name, { prelude, descriptors }]) => <const>[
+              name,
+              {
+                ...(prelude === undefined
+                  ? undefined
+                  : { prelude }),
+                ...(descriptors === undefined
+                  ? undefined
+                  : { descriptors }),
+              },
+            ],
           )),
           properties: dialect.properties,
           types: {
@@ -78,8 +88,10 @@ export const css = (projectDialect: Partial<CssDialect>): Config[] => {
         'color-hex-length': 'long',
         'color-named': 'never',
         'color-no-invalid-hex': true,
-        // eslint-disable-next-line security/detect-non-literal-regexp -- Split so that a project-wide search for the marker skips this line
-        'comment-word-disallowed-list': [new RegExp(`^${['TO', 'DO'].join('')}`, 'v')],
+        'comment-word-disallowed-list': [
+          // eslint-disable-next-line security/detect-non-literal-regexp -- Split so that a project-wide search for the marker skips this line
+          new RegExp(`^${['TO', 'DO'].join('')}`, 'v'),
+        ],
         'declaration-no-important': true,
         'declaration-property-value-disallowed-list': {
           border: ['none'],
@@ -97,20 +109,43 @@ export const css = (projectDialect: Partial<CssDialect>): Config[] => {
         'font-family-name-quotes': 'always-unless-keyword',
         'font-weight-notation': 'numeric',
         'function-linear-gradient-no-nonstandard-direction': true,
-        'function-no-unknown': [true, {
-          ignoreFunctions: functionNames,
-        }],
+        'function-no-unknown': [
+          true,
+          {
+            ignoreFunctions: functionNames,
+          },
+        ],
         'function-url-no-scheme-relative': true,
         'function-url-scheme-allowed-list': ['data', 'https'],
         'max-nesting-depth': 3,
         ...((hasConfigStandard && scopingRootAtRules.length > 0)
           ? {
-            'nesting-selector-no-missing-scoping-root': [true, {
-              ignoreAtRules: [
-                ...scopingRootAtRules,
-                ...(isModuleEnabled(MODULES.scss) ? ['mixin'] : []),
-              ],
-            }],
+            'nesting-selector-no-missing-scoping-root': [
+              true,
+              {
+                ignoreAtRules: [
+                  ...scopingRootAtRules,
+                  ...(isModuleEnabled(MODULES.scss)
+                    ? ['mixin']
+                    : []),
+                ],
+              },
+            ],
+          }
+          : undefined),
+        ...((hasConfigStandard && declarationBlockAtRules.length > 0)
+          ? {
+            'no-invalid-position-declaration': [
+              true,
+              {
+                ignoreAtRules: [
+                  ...declarationBlockAtRules,
+                  ...(isModuleEnabled(MODULES.scss)
+                    ? ['mixin']
+                    : []),
+                ],
+              },
+            ],
           }
           : undefined),
         'no-unknown-animations': true,
@@ -131,10 +166,12 @@ export const css = (projectDialect: Partial<CssDialect>): Config[] => {
         'string-no-newline': true,
         'unit-layout-mappings': 'flow-relative',
         'unit-no-unknown': true,
-        'value-keyword-case': ['lower', {
-          camelCaseSvgKeywords: true,
-          ignoreKeywords: [/^geometricPrecision$/v],
-        }],
+        'value-keyword-case': [
+          'lower',
+          {
+            camelCaseSvgKeywords: true,
+          },
+        ],
         'value-keyword-layout-mappings': 'flow-relative',
       },
     },

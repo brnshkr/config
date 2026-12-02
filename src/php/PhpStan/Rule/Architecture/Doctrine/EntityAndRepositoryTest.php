@@ -24,7 +24,7 @@ use PHPat\Test\Builder\BuildStep;
  * ```php
  * use Brnshkr\Config\PhpStan;
  *
- * PhpStan::configurePhpAtTest(EntityAndRepositoryTest::class, ['root' => 'Acme']);
+ * PhpStan::configurePhpAtTest(EntityAndRepositoryTest::class, ['roots' => ['Acme']]);
  * ```
  */
 final readonly class EntityAndRepositoryTest

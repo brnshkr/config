@@ -31,7 +31,7 @@ const extractRelevantValues = <
     }
   }
 
-  throw new Error(`Expected key "${key}" to be contained in given config.`);
+  throw new Error(`Key "${key}" not found in config.`);
 };
 
 /**
@@ -46,7 +46,7 @@ export const markdown = async (options?: Partial<MarkdownOptions>): Promise<Conf
     return [];
   }
 
-  const language = options?.language ?? 'markdown/commonmark';
+  const language = options?.language ?? 'markdown/gfm';
   const frontmatter = options?.frontmatter ?? false;
   const { mergeProcessors, processorPassThrough } = eslintMergeProcessors;
   const markdownProcessor = pluginMarkdown.processors.markdown;
@@ -82,42 +82,58 @@ export const markdown = async (options?: Partial<MarkdownOptions>): Promise<Conf
       },
       rules: {
         ...extractRelevantValues('rules', pluginMarkdown.configs.recommended, 'recommended'),
-        'markdown/no-bare-urls': 'error',
-        'markdown/no-duplicate-headings': ['error', {
-          checkSiblingsOnly: true,
-        }],
-        'markdown/no-html': ['error', {
-          allowed: [
-            'a',
-            'br',
-            'dd',
-            'del',
-            'details',
-            'div',
-            'dl',
-            'dt',
-            'h1',
-            'img',
-            'ins',
-            'kbd',
-            'p',
-            'q',
-            'rp',
-            'rt',
-            'ruby',
-            'samp',
-            'sub',
-            'summary',
-            'sup',
-            'var',
-          ],
-        }],
-        'markdown/no-space-in-emphasis': ['error', {
-          checkStrikethrough: true,
-        }],
-        'markdown/table-column-count': ['error', {
-          checkMissingCells: true,
-        }],
+        'markdown/no-duplicate-headings': [
+          'error',
+          {
+            checkSiblingsOnly: true,
+          },
+        ],
+        'markdown/no-html': [
+          'error',
+          {
+            allowed: [
+              'a',
+              'br',
+              'dd',
+              'del',
+              'details',
+              'div',
+              'dl',
+              'dt',
+              'h1',
+              'img',
+              'ins',
+              'kbd',
+              'p',
+              'q',
+              'rp',
+              'rt',
+              'ruby',
+              'samp',
+              'sub',
+              'summary',
+              'sup',
+              'var',
+            ],
+          },
+        ],
+        'markdown/no-space-in-emphasis': [
+          'error',
+          {
+            checkStrikethrough: true,
+          },
+        ],
+        ...(language === 'markdown/gfm'
+          ? {
+            'markdown/no-bare-urls': 'error',
+            'markdown/table-column-count': [
+              'error',
+              {
+                checkMissingCells: true,
+              },
+            ],
+          }
+          : undefined),
         ...(isModuleEnabled(MODULES.unicorn)
           ? {
             'unicorn/no-missing-local-resource': 'error',
@@ -135,6 +151,7 @@ export const markdown = async (options?: Partial<MarkdownOptions>): Promise<Conf
         'no-console': 'off',
         'no-inline-comments': 'off',
         'no-magic-numbers': 'off',
+        'ts/no-magic-numbers': 'off',
         'import/no-default-export': 'off',
         'import/no-extraneous-dependencies': 'off',
         'import/unambiguous': 'off',

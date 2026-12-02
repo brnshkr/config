@@ -38,6 +38,14 @@ final class NamedArgumentsTagRuleTest extends AbstractRuleTestCase
         );
     }
 
+    public function testTheFixAddsNoNamedArgumentsBelowTheVisibilityTag(): void
+    {
+        $this->fix(
+            __DIR__ . '/../../Fixtures/PhpStan/Rule/NamedArgumentsTag/Fix.php',
+            __DIR__ . '/../../Fixtures/PhpStan/Rule/NamedArgumentsTag/Fix.fixed.php',
+        );
+    }
+
     #[Override]
     protected function getErrorFormatter(): string
     {

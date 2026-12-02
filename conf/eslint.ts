@@ -23,23 +23,33 @@ export default getConfig({
   rules: {
     // NOTICE: This rule has quite a significant performance impact so we turn it off in the editor
     'import/no-cycle': isInEditor ? 'off' : 'error',
-    'import/no-useless-path-segments': ['error', {
-      noUselessIndex: false,
-    }],
-    'import/extensions': ['error', 'always', {
-      checkTypeImports: true,
-      ignorePackages: true,
-    }],
-    'test/expect-expect': ['error', {
-      assertFunctionNames: [
-        'expect',
-        'runJsRuleTests',
-        'runRuleTests',
-        'runTsRuleTests',
-        'runTypeAwareRuleTests',
-        'snapshotConfigs',
-      ],
-    }],
+    'import/no-useless-path-segments': [
+      'error',
+      {
+        noUselessIndex: false,
+      },
+    ],
+    'import/extensions': [
+      'error',
+      'always',
+      {
+        checkTypeImports: true,
+        ignorePackages: true,
+      },
+    ],
+    'test/expect-expect': [
+      'error',
+      {
+        assertFunctionNames: [
+          'expect',
+          'runJsRuleTests',
+          'runRuleTests',
+          'runTsRuleTests',
+          'runTypeAwareRuleTests',
+          'snapshotConfigs',
+        ],
+      },
+    ],
   },
 }, {
   files: [
@@ -47,17 +57,21 @@ export default getConfig({
   ],
   rules: {
     'no-magic-numbers': 'off',
+    'ts/no-magic-numbers': 'off',
   },
 }, {
   files: [
     'scripts/typegen.ts',
   ],
   rules: {
-    [<const>`${packageOrganization}/internal-usage`]: ['error', {
-      allowedInternals: [
-        '@brnshkr/config/eslint',
-      ],
-    }],
+    [<const>`${packageOrganization}/internal-usage`]: [
+      'error',
+      {
+        allowedInternals: [
+          '@brnshkr/config/eslint',
+        ],
+      },
+    ],
     'import/no-extraneous-dependencies': 'off',
   },
 }, {
@@ -65,11 +79,14 @@ export default getConfig({
     'tests/**/*.?(c|m)[jt]s?(x)',
   ],
   rules: {
-    [<const>`${packageOrganization}/internal-usage`]: ['error', {
-      allowedCallers: [
-        '@brnshkr/config/tests',
-      ],
-    }],
+    [<const>`${packageOrganization}/internal-usage`]: [
+      'error',
+      {
+        allowedCallers: [
+          '@brnshkr/config/tests',
+        ],
+      },
+    ],
   },
 }, {
   files: [
@@ -99,6 +116,13 @@ export default getConfig({
   ],
   rules: {
     'unicorn/no-unreadable-object-destructuring': 'off',
+  },
+}, {
+  files: [
+    'src/js/*/utils/module.ts',
+  ],
+  rules: {
+    'import/avoid-barrel-files': 'off',
   },
 }, {
   files: [
@@ -147,6 +171,7 @@ export default getConfig({
     'perfectionist/sort-heritage-clauses': 'off',
     'style/keyword-spacing': 'off',
     'style/padding-line-between-statements': 'off',
+    'ts/class-methods-use-this': 'off',
     'ts/consistent-type-assertions': 'off',
     'ts/no-empty-function': 'off',
     'ts/no-empty-object-type': 'off',

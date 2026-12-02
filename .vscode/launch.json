@@ -1,17 +1,8 @@
 {
   "version": "0.2.0",
   "configurations": [
-    {
-      "name": "PHP: listen for Xdebug",
-      "type": "php",
-      "request": "launch",
-      "port": 9003,
-      "log": false,
-      "pathMappings": {
-        "/app": "${workspaceFolder}",
-        "${workspaceFolder}": "${workspaceFolder}"
-      }
-    },
+    // ###> brnshkr/config ###
+    // Bun
     {
       "name": "Bun: attach",
       "type": "bun",
@@ -26,6 +17,20 @@
       "program": "${file}",
       "runtimeArgs": ["--bun"],
       "stopOnEntry": false
+    },
+
+    // PHP
+    {
+      "name": "PHP: listen for Xdebug",
+      "type": "php",
+      "request": "launch",
+      "port": 9003,
+      "log": false,
+      "pathMappings": {
+        "/app": "${workspaceFolder}",
+        "${workspaceFolder}": "${workspaceFolder}"
+      }
     }
+    // ###< brnshkr/config ###
   ]
 }

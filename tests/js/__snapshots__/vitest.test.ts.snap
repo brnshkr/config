@@ -6,11 +6,16 @@ exports[`expected vitest config 1`] = `
     "tsconfigPaths": true,
   },
   "test": {
+    "coverage": {
+      "include": [
+        "src/**/*.?(c|m)[jt]s?(x)",
+      ],
+    },
     "exclude": [
+      "**/.agents/skills/**",
       "**/.cache/**",
       "**/.changeset/**",
-      "**/.git/objects/**",
-      "**/.git/subtree-cache/**",
+      "**/.git/**",
       "**/.hg/store/**",
       "**/.history/**",
       "**/.idea/**",
@@ -50,6 +55,9 @@ exports[`expected vitest config 1`] = `
       "**/vite.config.*.timestamp-*",
       "**/yarn.lock",
     ],
+    "expect": {
+      "requireAssertions": true,
+    },
     "include": [
       "**/__tests__/**/*.?(c|m)[jt]s?(x)",
       "**/*.spec.?(c|m)[jt]s?(x)",
@@ -57,6 +65,13 @@ exports[`expected vitest config 1`] = `
       "**/node_modules/@brnshkr/config/dist/spelling/spelling.test.mjs",
     ],
     "open": false,
+    "reporters": [
+      "default",
+      {},
+    ],
+    "sequence": {
+      "shuffle": true,
+    },
   },
 }
 `;

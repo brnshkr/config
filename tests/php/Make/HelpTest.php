@@ -115,6 +115,19 @@ final class HelpTest extends TestCase
         }
     }
 
+    #[Group('tty')]
+    public function testOnlyAHelpTallerThanTheTerminalOpensThePager(): void
+    {
+        $env = [
+            'LESS_BIN' => 'echo paged',
+            'PATH'     => self::TOOLS_DIRECTORY . '/bin:' . Str::fromEnvironment('PATH'),
+            'TERM'     => 'xterm',
+        ];
+
+        self::assertStringContainsString('paged -R', $this->runMakeOnATty(['help'], self::TOOLS_DIRECTORY, env: $env, rowCount: 15));
+        self::assertStringNotContainsString('paged -R', $this->runMakeOnATty(['help'], self::TOOLS_DIRECTORY, env: $env, rowCount: 500));
+    }
+
     public function testUnknownScopeReportsError(): void
     {
         $result = $this->runMakeHelp(['nonexistent.scope'], doExpectFailure: true);
@@ -269,6 +282,14 @@ final class HelpTest extends TestCase
     {
         self::assertStringContainsString('wrapped-a/wrapped-b', $this->runMakeHelp());
         self::assertStringContainsString('args=\'foo\'', $this->runMake(['wrapped-a', 'foo']));
+    }
+
+    public function testSettingsAboveARuleLeaveItsDescription(): void
+    {
+        self::assertMatchesRegularExpression(
+            '/configured-command +command whose settings sit above its rule/',
+            $this->runMakeHelp(),
+        );
     }
 
     public function testAHelpArgumentIsATargetOfItsOwn(): void

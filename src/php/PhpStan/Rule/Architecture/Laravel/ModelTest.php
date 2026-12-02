@@ -24,7 +24,7 @@ use PHPat\Test\Builder\BuildStep;
  * ```php
  * use Brnshkr\Config\PhpStan;
  *
- * PhpStan::configurePhpAtTest(ModelTest::class, ['root' => 'Acme']);
+ * PhpStan::configurePhpAtTest(ModelTest::class, ['roots' => ['Acme']]);
  * ```
  */
 final readonly class ModelTest

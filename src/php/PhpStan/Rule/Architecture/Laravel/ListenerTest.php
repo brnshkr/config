@@ -21,7 +21,7 @@ use PHPat\Test\Builder\BuildStep;
  * ```php
  * use Brnshkr\Config\PhpStan;
  *
- * PhpStan::configurePhpAtTest(ListenerTest::class, ['root' => 'Acme']);
+ * PhpStan::configurePhpAtTest(ListenerTest::class, ['roots' => ['Acme']]);
  * ```
  */
 final readonly class ListenerTest

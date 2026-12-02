@@ -24,12 +24,12 @@ interface ParsedTsConfig {
 }
 
 const DEFAULT_TSCONFIG_FILENAME = 'tsconfig.json';
-const JSONC_TOKEN_PATTERN = /"(?:[^"\\]|\\.)*"|\/\/[^\n]*|\/\*[\s\S]*?\*\//gv;
-const TRAILING_COMMA_PATTERN = /,(?=\s*[\]\}])/gv;
 
 const stripJsonc = (input: string): string => input
-  .replaceAll(JSONC_TOKEN_PATTERN, (match) => (match.startsWith('"') ? match : ''))
-  .replaceAll(TRAILING_COMMA_PATTERN, '');
+  .replaceAll(/"(?:[^"\\]|\\.)*"|\/\/[^\n]*|\/\*[\s\S]*?\*\//gv, (match) => (match.startsWith('"')
+    ? match
+    : ''))
+  .replaceAll(/,(?=\s*[\]\}])/gv, '');
 
 const parseTsConfigFile = (filePath: string): Maybe<ParsedTsConfig> => {
   const content = readTextFile(filePath);
@@ -39,6 +39,7 @@ const parseTsConfigFile = (filePath: string): Maybe<ParsedTsConfig> => {
   }
 
   try {
+    // eslint-disable-next-line ts/no-unsafe-type-assertion -- The tsconfig follows TypeScript's documented shape
     return <ParsedTsConfig>JSON.parse(stripJsonc(content));
   } catch {
     return undefined;
@@ -49,7 +50,9 @@ const resolveExtends = (parentConfig: string, fromDirectory: string): string => 
   if (parentConfig.startsWith('.') || path.isAbsolute(parentConfig)) {
     const resolved = path.resolve(fromDirectory, parentConfig);
 
-    return path.extname(resolved) === '' ? `${resolved}.json` : resolved;
+    return path.extname(resolved) === ''
+      ? `${resolved}.json`
+      : resolved;
   }
 
   return path.resolve(fromDirectory, 'node_modules', parentConfig);
@@ -60,7 +63,9 @@ const normalizeExtends = (raw: ParsedTsConfig): string[] => {
     return [];
   }
 
-  return Array.isArray(raw.extends) ? raw.extends : [raw.extends];
+  return Array.isArray(raw.extends)
+    ? raw.extends
+    : [raw.extends];
 };
 
 const loadInternal = (filePath: string, visitedPaths: Set<string>): Maybe<ParsedTsConfig> => {

@@ -1,2 +1,10 @@
 #!/bin/sh
-printf 'services:\n  app:\n    working_dir: %s\n' "$COMPOSE_FIXTURE_DIRECTORY"
+case " $* " in
+  *" ps "*)
+    printf 'ps-sees=%s\n' "${COMPOSE_FIXTURE_DEFAULT_ONLY:?}"
+    ;;
+
+  *)
+    printf 'services:\n  php-app:\n    working_dir: %s\n' "${COMPOSE_FIXTURE_DIRECTORY:?}"
+    ;;
+esac

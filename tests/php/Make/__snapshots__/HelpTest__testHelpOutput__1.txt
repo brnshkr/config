@@ -143,7 +143,7 @@ Available commands:
   local-make-mk-command        command from .local/make/test.mk auto-include
  brnshkr
   common
-   help, h                     shows this help, narrowed by scope, widened by v to vvv
+   help, h                     shows this help, narrowed by scope, widened by v to vvv, in a pager on a terminal
   setup
    startup                     installs everything and writes missing files
    configs                     writes the files this project is missing
@@ -155,6 +155,7 @@ Available commands:
    check, c                    own check, which takes the default c alias
    multi-a/multi-b             multi-target command (appears joined with /)
    wrapped-a/wrapped-b         multi-target command wrapped over two lines
+   configured-command          command whose settings sit above its rule
    no-desc-command             
  local
   local-mk-command             command from .local/test.mk auto-include
@@ -183,47 +184,52 @@ Variables:
  brnshkr
   config
    CONFIG                      ?=                                                   (local/dist to pin the config, else the first found)
-   ARCHIVE_EXTRA_PATHS         ?=                                                   (extra paths an archive ships, a trailing / for a directory)
-   FRESH_KEEP                  ?=  /$(_LOCAL_DIR)/ *.local *.local.* /.idea/ /.vsc… (patterns fresh keeps, unless --all is passed)
+   BRNSHKR_CONVENTIONS         ?=  $(if $(filter brnshkr @brnshkr,$(VENDOR)),1)     (whether the @brnshkr conventions go into AGENTS.md, on for the brnshkr vendor)
+   ARCHIVE_EXTRA_PATHS         ?=  $(if $(_HAS_SYMFONY),assets/ bin/console config… (extra paths an archive ships, a trailing / for a directory)
+   FRESH_KEEP                  ?=  /$(_LOCAL_DIR)/ *.local *.local.* /.idea/ /.vsc… (patterns fresh keeps outside the dependency directories, unless --all is passed)
    GIT_HOOKS                   ?=  $(if $(_HAS_COMMITLINT),commit-msg=$(call _targ… (git hooks this project installs, as <hook>=<target> pairs)
    directories
     CONFIG_DIR                 ?=  ./conf                                           (directory holding the project's own tool configs)
     LOCAL_DIR                  ?=  ./.local                                         (directory holding a developer's private files)
     CACHE_DIR                  ?=  ./.cache                                         (directory the tools keep their caches in)
+   package
+    VENDOR                     ?=  $(if $(findstring /,$(_MANIFEST_NAME)),$(firstw… (vendor name, taken from the manifest when unset)
+    PACKAGE                    ?=  $(or $(lastword $(subst /, ,$(_MANIFEST_NAME)))… (package name, from the manifest or directory when unset)
+   dotenv
+    DOTENV                     ?=  1                                                (base path of the environment files, 1 for .env, 0 none)
+    DOTENV_ENV_KEY             ?=  APP_ENV                                          (variable holding the current environment)
+    DOTENV_DEFAULT_ENV         ?=  dev                                              (environment assumed when the variable is unset)
+    DOTENV_TEST_ENVS           ?=  test                                             (environments that skip the .env.local file)
+    DOTENV_STAGES              :=  $(if $(_DOTENV_BASE),$(filter-out local local.p… (stages the .env.<stage> files name)
    targets
     TARGET_PREFIX              ?=                                                   (prefixes every target, so brnshkr gives brnshkr-lint)
     COLLISION_PREFIX           ?=  brnshkr                                          (namespace for a shared target whose name this project uses)
     PHONY                      ?=  1                                                (targets marked .PHONY, shared ones only, or 0 none)
-   package
-    VENDOR                     ?=  $(if $(findstring /,$(_MANIFEST_NAME)),$(firstw… (vendor name, taken from the manifest when unset)
-    PACKAGE                    ?=  $(or $(lastword $(subst /, ,$(_MANIFEST_NAME)))… (package name, from the manifest or directory when unset)
   container
-   COMPOSE_FILE                ?=  $(_DOTENV_COMPOSE_FILE)                          (Compose files, colon-separated, instead of this project's)
-   APP_SERVICE                 ?=  app                                              (Compose service the tools run in, empty for this machine)
+   COMPOSE_FILE                ?=                                                   (Compose files, colon-separated, instead of this project's)
+   APP_SERVICE                 ?=  php-app bun-app                                  (Compose services the tools run in, the first one the Compose files define, empty for this machine)
+   CLI_SERVICE                 ?=  cli                                              (Compose service the tools run in where the project defines none of APP_SERVICE)
    APP_SERVICE_MODE            ?=  exec                                             (run starts a throwaway container instead of entering one)
+   CONTAINER_KEYS              ?=                                                   (more variables a target hands to its container tool, read from the environment)
    ACTIONLINT_SERVICE          ?=  actionlint                                       (Compose service actionlint runs in, where the project has one)
    HADOLINT_SERVICE            ?=  hadolint                                         (Compose service hadolint runs in, where the project has one)
    NODE_SERVICE                ?=  node                                             (Compose service node runs in, where the project has one, empty to run it on the host)
    SEMGREP_SERVICE             ?=  semgrep                                          (Compose service semgrep runs in, where the project has one)
-   IS_IN_CONTAINER             ?=  $(if $(wildcard /.dockerenv /run/.containerenv)… (whether the tools already run in a container)
-   RUN                         ?=  $(call run_in,$(APP_SERVICE))                    (command the tools run through, empty on this machine)
+   SHELLCHECK_SERVICE          ?=  shellcheck                                       (Compose service shellcheck runs in, where the project has one)
+   IS_IN_CONTAINER             ?=  $(if $(wildcard $(_CONTAINER_MARKERS)),1)        (whether the tools already run in a container)
+   RUN                         ?=  $(call run_in,$(_TOOL_SERVICE))                  (command the tools run through, empty on this machine)
    APP_DIR                     ?=  $(or $(_SERVICE_DIRECTORY),$(CURDIR))            (where the tools see the sources, not CURDIR in a container)
    COMPOSE_FILES                =  $(or $(subst :, ,$(COMPOSE_FILE)),$(_COMPOSE_CA… (Compose files the container targets use)
   output
    DEBUG                       ?=                                                   (whether each command is echoed)
    TRACE                       ?=                                                   (whether every recipe line is echoed)
    ANNOUNCEMENT                ?=  Running `%s`                                     (message before each target a verb runs, %s the target)
-  dotenv
-   DOTENV                      ?=  1                                                (base path of the environment files, 1 for .env, 0 none)
-   DOTENV_ENV_KEY              ?=  APP_ENV                                          (variable naming the current environment)
-   DOTENV_DEFAULT_ENV          ?=  dev                                              (environment assumed when the variable is unset)
-   DOTENV_TEST_ENVS            ?=  test                                             (environments that skip the .env.local file)
-   DOTENV_STAGES               :=  $(filter-out local %.local %.example,$(patsubst… (stages the .env.<stage> files name)
   common
    CHECK_TARGETS               ?=                                                   (this project's own targets, run by check)
    FIX_TARGETS                 ?=                                                   (this project's own targets, run by fix)
    GROUP_TARGETS               ?=                                                   (this project's own targets, run by group)
    TEST_TARGETS                ?=                                                   (this project's own targets, run by test)
+   TEST_COVERAGE               ?=                                                   (whether test runs phpunit-coverage instead of phpunit where Xdebug or PCOV is loaded)
    TEST_MATRIX                 ?=                                                   (rows of images and dependency constraints test-matrix runs)
    FIXTURE_TARGETS             ?=                                                   (this project's own targets, run by fixtures for its tests)
   setup
@@ -232,10 +238,21 @@ Variables:
   release
    CHANGELOG_RANGE             ?=                                                   (commit range the changelog covers)
    CHANGELOG_URL               ?=                                                   (base URL a commit hash links to)
+  image
+   IMAGE_NAME                  ?=                                                   (image image builds, set in a stage's environment file)
+   IMAGE_TARGET                ?=                                                   (Dockerfile stage image builds, empty for the last one)
+   IMAGE_DOCKERFILE            ?=                                                   (Dockerfile image builds from, empty for <IMAGE_NAME>.Dockerfile, Dockerfile, or forge's generic one)
+   IMAGE_CONTEXT               ?=                                                   (directory image builds from, empty for the files Git tracks)
+   IMAGE_REFERENCE             ?=  $(_IMAGE_REFERENCE)                              (reference image tags the build with)
+   IMAGE_FLAGS                 ?=  --load                                           (flags passed to docker buildx build)
+  dependencies
+   MINIMUM_RELEASE_AGE         ?=  604800                                           (seconds a version must be out before Bun or Composer installs it, empty for no wait)
   hadolint
    HADOLINT_CONFIG             ?=  $(call _config,$(APP_DIR)/$(_CONFIG_DIR)/hadoli… (path to hadolint config)
   actionlint
    ACTIONLINT_CONFIG           ?=  $(call _config,$(APP_DIR)/$(_CONFIG_DIR)/action… (path to actionlint config)
+  shellcheck
+   SHELLCHECK_CONFIG           ?=  $(call _config,$(APP_DIR)/$(_CONFIG_DIR)/shellc… (path to shellcheck config)
  app
   variables
    BASE_URL                    ?=  https://example.com                              (base URL for the application)
@@ -262,7 +279,7 @@ Functions:
  brnshkr
   helpers
    text                         wraps a string in ANSI color and modifier escapes, resetting after it
-   log                          prints a message behind the <VENDOR>/<PACKAGE> label
+   log                          prints a message behind the <VENDOR>/<PACKAGE> label to stderr
    run_in                       the command a tool named for a Compose service runs through, empty on this machine
    confirm                      asks a yes/no question before something destructive happens
  app
@@ -284,7 +301,7 @@ Available commands:
   local-make-mk-command        command from .local/make/test.mk auto-include
  brnshkr
   common
-   help, h                     shows this help, narrowed by scope, widened by v to vvv
+   help, h                     shows this help, narrowed by scope, widened by v to vvv, in a pager on a terminal
    fixtures                    builds the fixtures this project's tests read
   setup
    startup                     installs everything and writes missing files
@@ -294,6 +311,8 @@ Available commands:
    fresh                       deletes ignored files and runs startup again
   release
    changelog                   prints the changelog, or writes it to CHANGELOG_DIR
+  image
+   image                       builds the stage's IMAGE_NAME
  app
   commands
    root-makefile-command       command from root Makefile auto-include
@@ -301,6 +320,7 @@ Available commands:
    hidden-command              shown at verbosity >= 1
    multi-a/multi-b             multi-target command (appears joined with /)
    wrapped-a/wrapped-b         multi-target command wrapped over two lines
+   configured-command          command whose settings sit above its rule
    no-desc-command             
   verbose-group
    verbose-command             shown at verbosity >= 1
@@ -317,37 +337,41 @@ Available commands:
    Local overrides for the test fixture
  
 @@ @@
+    package
+     VENDOR                     ?=  $(if $(findstring /,$(_MANIFEST_NAME)),$(firstw… (vendor name, taken from the manifest when unset)
+     PACKAGE                    ?=  $(or $(lastword $(subst /, ,$(_MANIFEST_NAME)))… (package name, from the manifest or directory when unset)
++    VERSION                    ?=  0.0.0-dev                                        (package version)
+    dotenv
+     DOTENV                     ?=  1                                                (base path of the environment files, 1 for .env, 0 none)
+     DOTENV_ENV_KEY             ?=  APP_ENV                                          (variable holding the current environment)
+@@ @@
     targets
      TARGET_PREFIX              ?=                                                   (prefixes every target, so brnshkr gives brnshkr-lint)
      COLLISION_PREFIX           ?=  brnshkr                                          (namespace for a shared target whose name this project uses)
 +    TARGET_ALIASES             ?=  h=help $(if $(call _get_goal,check),c=check) $(… (short names for targets, as <alias>=<target> pairs)
      PHONY                      ?=  1                                                (targets marked .PHONY, shared ones only, or 0 none)
-    package
-     VENDOR                     ?=  $(if $(findstring /,$(_MANIFEST_NAME)),$(firstw… (vendor name, taken from the manifest when unset)
-     PACKAGE                    ?=  $(or $(lastword $(subst /, ,$(_MANIFEST_NAME)))… (package name, from the manifest or directory when unset)
-+    VERSION                    ?=  0.0.0-dev                                        (package version)
    container
-    COMPOSE_FILE                ?=  $(_DOTENV_COMPOSE_FILE)                          (Compose files, colon-separated, instead of this project's)
-    APP_SERVICE                 ?=  app                                              (Compose service the tools run in, empty for this machine)
+    COMPOSE_FILE                ?=                                                   (Compose files, colon-separated, instead of this project's)
 @@ @@
-    IS_IN_CONTAINER             ?=  $(if $(wildcard /.dockerenv /run/.containerenv)… (whether the tools already run in a container)
-    RUN                         ?=  $(call run_in,$(APP_SERVICE))                    (command the tools run through, empty on this machine)
+    IS_IN_CONTAINER             ?=  $(if $(wildcard $(_CONTAINER_MARKERS)),1)        (whether the tools already run in a container)
+    RUN                         ?=  $(call run_in,$(_TOOL_SERVICE))                  (command the tools run through, empty on this machine)
     APP_DIR                     ?=  $(or $(_SERVICE_DIRECTORY),$(CURDIR))            (where the tools see the sources, not CURDIR in a container)
 +   HOST_UID                    ?=  $(or $(word 1,$(_HOST_IDS)),1000)                (user a container writes the bind mount as)
 +   HOST_GID                    ?=  $(or $(word 2,$(_HOST_IDS)),1000)                (group a container writes the bind mount as)
 +   HOST_APP_DIR                ?=  $(CURDIR)                                        (where this project sits on this machine, bound by Compose)
-+   FORGE_REPOSITORY            ?=  $(or $(_DOTENV_FORGE_REPOSITORY),ghcr.io/brnshk… (where forge's images and Compose fragments are published)
++   FORGE_NAMESPACE             ?=  docker.io/brnshkr                                (where forge's images and Compose fragments are published)
++   FORGE_IMAGE_NAMESPACE       ?=  $(FORGE_NAMESPACE)                               (where forge's images are published)
++   FORGE_FRAGMENT_NAMESPACE    ?=  $(FORGE_NAMESPACE)                               (where forge's Compose fragments are published)
     COMPOSE_FILES                =  $(or $(subst :, ,$(COMPOSE_FILE)),$(_COMPOSE_CA… (Compose files the container targets use)
    output
     DEBUG                       ?=                                                   (whether each command is echoed)
-@@ @@
-    DOTENV_DEFAULT_ENV          ?=  dev                                              (environment assumed when the variable is unset)
-    DOTENV_TEST_ENVS            ?=  test                                             (environments that skip the .env.local file)
-    DOTENV_STAGES               :=  $(filter-out local %.local %.example,$(patsubst… (stages the .env.<stage> files name)
+    TRACE                       ?=                                                   (whether every recipe line is echoed)
+    ANNOUNCEMENT                ?=  Running `%s`                                     (message before each target a verb runs, %s the target)
 +  theming
 +   INDENT                      ?=  1                                                (indent used in make help output)
 +   VALUE_WIDTH                 ?=  48                                               (widest value column in make help outside a terminal)
 +   NO_COLOR                    ?=                                                   (whether color is off, on for any value per no-color.org)
++   DO_NOT_TRACK                ?=  1                                                (whether tools skip their telemetry, off for a false value per donottrack.sh)
 +   THEME                       ?=                                                   (the theme to use)
 +   THEME_BRNSHKR               :=  brnshkr
 +   THEME_SYMFONY               :=  symfony
@@ -398,12 +422,14 @@ Available commands:
     CHECK_TARGETS               ?=                                                   (this project's own targets, run by check)
     FIX_TARGETS                 ?=                                                   (this project's own targets, run by fix)
 @@ @@
-    GROUP_TARGETS               ?=                                                   (this project's own targets, run by group)
     TEST_TARGETS                ?=                                                   (this project's own targets, run by test)
+    TEST_COVERAGE               ?=                                                   (whether test runs phpunit-coverage instead of phpunit where Xdebug or PCOV is loaded)
     TEST_MATRIX                 ?=                                                   (rows of images and dependency constraints test-matrix runs)
-+   TEST_MATRIX_IMAGE_KEY       ?=  FORGE_IMAGE                                      (variable naming the image the Compose file runs)
++   TEST_MATRIX_IMAGE_KEY       ?=  $(if $(filter cli-chromium %-cli-chromium,$(_SE… (variable naming the image the Compose file runs)
 +   CI_TARGETS                  ?=  $(_CI_TARGETS)                                   (targets ci runs in order)
-+   CI_SUMMARY_FILE             ?=  $(GITHUB_STEP_SUMMARY)                           (markdown file check, audit, test and test-matrix add their rows to)
++   CI_SUMMARY_FILE             ?=  $(GITHUB_STEP_SUMMARY)                           (markdown file check, audit, test, and test-matrix add their rows to)
++   CI_JOB_ID                   ?=                                                   (ID of the CI job whose log a failed summary row links, e.g. GitHub's job.check_run_id)
++   DIST_TARGETS                ?=  $(_DIST_TARGETS)                                 (targets dist runs in order)
     FIXTURE_TARGETS             ?=                                                   (this project's own targets, run by fixtures for its tests)
    setup
     STARTUP_TARGETS             ?=                                                   (this project's own targets, run by startup after installs)
@@ -413,13 +439,14 @@ Available commands:
     CHANGELOG_URL               ?=                                                   (base URL a commit hash links to)
 +   CHANGELOG_DIR               ?=  $(CURDIR)/changelog                              (directory the release notes are written to)
 +   CHANGELOG_TITLE             ?=  \# Changelog                                     (heading a new changelog file starts with)
++   CHANGELOG_INITIAL           ?=  Initial release                                  (text the first release carries instead of its commits, empty to list them)
 +   CHANGELOG_SKIPPED_COMMITS   ?=  chore(hygiene) chore(release)                    (type(scope) pairs left out of the changelog)
 +   CHANGELOG_SKIPPED_TYPES     ?=  test style build                                 (commit types left out of the changelog)
 +   CHANGELOG_GROUPS            ?=  dependencies=📦_Dependencies a11y=♿_Accessibil… (headings per root, as <root>=<heading> pairs, _ a space)
 +   CHANGELOG_NAMES             ?=  a11y=a11y acl=ACL apcu=APCu api=API aws=AWS bdd… (title-casing fixes, as <scope>=<name> pairs, _ a space)
-   hadolint
-    HADOLINT_CONFIG             ?=  $(call _config,$(APP_DIR)/$(_CONFIG_DIR)/hadoli… (path to hadolint config)
-   actionlint
+   image
+    IMAGE_NAME                  ?=                                                   (image image builds, set in a stage's environment file)
+    IMAGE_TARGET                ?=                                                   (Dockerfile stage image builds, empty for the last one)
 @@ @@
    variables
     BASE_URL                    ?=  https://example.com                              (base URL for the application)
@@ -440,7 +467,7 @@ Available commands:
   brnshkr
    helpers
 -   text                         wraps a string in ANSI color and modifier escapes, resetting after it
--   log                          prints a message behind the <VENDOR>/<PACKAGE> label
+-   log                          prints a message behind the <VENDOR>/<PACKAGE> label to stderr
 -   run_in                       the command a tool named for a Compose service runs through, empty on this machine
 -   confirm                      asks a yes/no question before something destructive happens
 +   text
@@ -448,7 +475,7 @@ Available commands:
 +    The color and the modifiers may be given together or apart.
 +
 +   log
-+    Prints a message behind the <VENDOR>/<PACKAGE> label.
++    Prints a message behind the <VENDOR>/<PACKAGE> label to stderr.
 +    Anything in backticks renders as inline code, and keeps its backticks where color is off.
 +    The message is a printf format, so a value goes in as an argument rather than being pasted in.
 +    A literal comma has to be written as $(_COMMA).
@@ -486,7 +513,7 @@ Available commands:
 +   fresh-dry-run               lists what fresh would remove and keep
    release
     changelog                   prints the changelog, or writes it to CHANGELOG_DIR
-  app
+   image
 @@ @@
     no-desc-command             
    verbose-group
@@ -505,14 +532,15 @@ Available commands:
 
 === diff: verbosity-vvv from verbosity-vv ===
 @@ @@
-     VENDOR                     ?=  $(if $(findstring /,$(_MANIFEST_NAME)),$(firstw… (vendor name, taken from the manifest when unset)
-     PACKAGE                    ?=  $(or $(lastword $(subst /, ,$(_MANIFEST_NAME)))… (package name, from the manifest or directory when unset)
-     VERSION                    ?=  0.0.0-dev                                        (package version)
+     COLLISION_PREFIX           ?=  brnshkr                                          (namespace for a shared target whose name this project uses)
+     TARGET_ALIASES             ?=  h=help $(if $(call _get_goal,check),c=check) $(… (short names for targets, as <alias>=<target> pairs)
+     PHONY                      ?=  1                                                (targets marked .PHONY, shared ones only, or 0 none)
 +  tools
 +   runtimes
 +    SHELL                      :=  $(if $(filter-out default,$(origin SHELL)),$(SH… (shell the recipes run in)
 +    PHP                        ?=  $(RUN) php                                       (command that runs php)
 +    NODE                       ?=  node                                             (command that runs node)
++    JS_EXEC                    ?=  $(if $(_HAS_BUN),$(BUN) $(BUN_FLAGS) x,$(RUN) $… (command that runs a JavaScript tool, picked from packageManager or the lock file)
 +    DOCKER                     ?=  docker                                           (command that runs docker)
 +    DOCKER_COMPOSE             ?=  $(DOCKER) compose                                (command that runs compose)
 +   utilities
@@ -529,12 +557,14 @@ Available commands:
 +    FIND                       ?=  find                                             (path to find binary)
 +    GIT                        ?=  git                                              (path to git binary)
 +    ID                         ?=  id                                               (path to id binary)
++    LESS_BIN                   ?=  less                                             (path to less binary)
 +    LN                         ?=  ln                                               (path to ln binary)
 +    LS                         ?=  ls                                               (path to ls binary)
 +    MKDIR                      ?=  mkdir                                            (path to mkdir binary)
 +    MKTEMP                     ?=  mktemp                                           (path to mktemp binary)
 +    MV                         ?=  mv                                               (path to mv binary)
 +    PS                         ?=  ps                                               (path to ps binary)
++    READLINK                   ?=  readlink                                         (path to readlink binary)
 +    RM                         :=  $(if $(filter-out default,$(origin RM)),$(RM),r… (path to rm binary)
 +    SCRIPT                     ?=  script                                           (path to script binary)
 +    SECURITY                   ?=  security                                         (path to macOS's security binary)
@@ -547,9 +577,10 @@ Available commands:
 +    TR                         ?=  tr                                               (path to tr binary)
 +    UPDATE_CA_CERTS            ?=  update-ca-certificates                           (path to update-ca-certificates binary)
 +    WSLPATH                    ?=  wslpath                                          (path to wslpath binary)
++    XARGS                      ?=  xargs                                            (path to xargs binary)
    container
-    COMPOSE_FILE                ?=  $(_DOTENV_COMPOSE_FILE)                          (Compose files, colon-separated, instead of this project's)
-    APP_SERVICE                 ?=  app                                              (Compose service the tools run in, empty for this machine)
+    COMPOSE_FILE                ?=                                                   (Compose files, colon-separated, instead of this project's)
+    APP_SERVICE                 ?=  php-app bun-app                                  (Compose services the tools run in, the first one the Compose files define, empty for this machine)
 @@ @@
     COMPOSE_FILES                =  $(or $(subst :, ,$(COMPOSE_FILE)),$(_COMPOSE_CA… (Compose files the container targets use)
    output
@@ -559,9 +590,9 @@ Available commands:
 +   TRACE_PREFIX                ?=  $(if $(_IS_TRACE),,@)$(_ANNOUNCE_IN_SHELL)       (prefix for a line only TRACE echoes)
     ANNOUNCEMENT                ?=  Running `%s`                                     (message before each target a verb runs, %s the target)
 +   BRNSHKR_CONFIG_ERROR_CODE   ?=  69                                               (the error code for custom errors thrown by this Makefile)
-   dotenv
-    DOTENV                      ?=  1                                                (base path of the environment files, 1 for .env, 0 none)
-    DOTENV_ENV_KEY              ?=  APP_ENV                                          (variable naming the current environment)
+   theming
+    INDENT                      ?=  1                                                (indent used in make help output)
+    VALUE_WIDTH                 ?=  48                                               (widest value column in make help outside a terminal)
 @@ @@
      COLOR_DESCRIPTION          ?=  $(COLOR_TERTIARY)
      COLOR_INLINE_CODE          ?=  $(COLOR_SECONDARY)
@@ -586,9 +617,9 @@ Available commands:
 +   SEMVER_PRERELEASE_STRICT    ?=  (alpha|beta|rc)(\.(0|[1-9][0-9]*))?              (the narrower one npm and Composer share, spelled npm's way)
 +   SEMVER_BUILD                ?=  [0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*                  (build metadata, which neither registry publishes)
 +   SEMVER_REGEX                ?=  $(SEMVER_NUMBER)\.$(SEMVER_NUMBER)\.$(SEMVER_NU… (the semver grammar, as a POSIX extended regular expression)
-   hadolint
-    HADOLINT_CONFIG             ?=  $(call _config,$(APP_DIR)/$(_CONFIG_DIR)/hadoli… (path to hadolint config)
-   actionlint
+   image
+    IMAGE_NAME                  ?=                                                   (image image builds, set in a stage's environment file)
+    IMAGE_TARGET                ?=                                                   (Dockerfile stage image builds, empty for the last one)
 @@ @@
      Wraps a string in ANSI color and modifier escapes, resetting after it.
      The color and the modifiers may be given together or apart.
@@ -601,7 +632,7 @@ Available commands:
 +    returns: string
 +
     log
-     Prints a message behind the <VENDOR>/<PACKAGE> label.
+     Prints a message behind the <VENDOR>/<PACKAGE> label to stderr.
      Anything in backticks renders as inline code, and keeps its backticks where color is off.
 @@ @@
      A backticked span that names a target or an existing path links to it, which no-autolink turns
@@ -656,9 +687,9 @@ Available commands:
    release
     changelog                   prints the changelog, or writes it to CHANGELOG_DIR
 +   pack                        packs every stack's package to ./.local
+   image
+    image                       builds the stage's IMAGE_NAME
   app
-   commands
-    root-makefile-command       command from root Makefile auto-include
 @@ @@
     verbose-hidden-command      shown at verbosity >= 2
    very-verbose-group
@@ -699,9 +730,9 @@ Available commands:
 +  local-make-mk-command                     command from .local/make/test.mk auto-include
   brnshkr
    common
--   help, h                     shows this help, narrowed by scope, widened by v to vvv
+-   help, h                     shows this help, narrowed by scope, widened by v to vvv, in a pager on a terminal
 -   fixtures                    builds the fixtures this project's tests read
-+   help, h                                  shows this help, narrowed by scope, widened by v to vvv
++   help, h                                  shows this help, narrowed by scope, widened by v to vvv, in a pager on a terminal
 +   list-scopes/ls/resolve/r/env/e/v/vv/vvv  runs help with its own name as the argument
 +   test-matrix-rows                         prints the TEST_MATRIX rows as a JSON list
 +   fixtures                                 builds the fixtures this project's tests read
@@ -723,6 +754,9 @@ Available commands:
 -   pack                        packs every stack's package to ./.local
 +   changelog                                prints the changelog, or writes it to CHANGELOG_DIR
 +   pack                                     packs every stack's package to ./.local
+   image
+-   image                       builds the stage's IMAGE_NAME
++   image                                    builds the stage's IMAGE_NAME
   app
    commands
 -   root-makefile-command       command from root Makefile auto-include
@@ -730,12 +764,14 @@ Available commands:
 -   hidden-command              shown at verbosity >= 1
 -   multi-a/multi-b             multi-target command (appears joined with /)
 -   wrapped-a/wrapped-b         multi-target command wrapped over two lines
+-   configured-command          command whose settings sit above its rule
 -   no-desc-command             
 +   root-makefile-command                    command from root Makefile auto-include
 +   check, c                                 own check, which takes the default c alias
 +   hidden-command                           shown at verbosity >= 1
 +   multi-a/multi-b                          multi-target command (appears joined with /)
 +   wrapped-a/wrapped-b                      multi-target command wrapped over two lines
++   configured-command                       command whose settings sit above its rule
 +   no-desc-command                          
    verbose-group
 -   verbose-command             shown at verbosity >= 1
@@ -806,16 +842,19 @@ brnshkr.arguments
 brnshkr.common
 brnshkr.config
 brnshkr.config.directories
+brnshkr.config.dotenv
 brnshkr.config.package
 brnshkr.config.targets
 brnshkr.container
-brnshkr.dotenv
+brnshkr.dependencies
 brnshkr.hadolint
 brnshkr.helpers
+brnshkr.image
 brnshkr.output
 brnshkr.release
 brnshkr.semver
 brnshkr.setup
+brnshkr.shellcheck
 brnshkr.theming
 brnshkr.theming.colors
 brnshkr.theming.modifiers
@@ -842,6 +881,7 @@ Available commands:
    check, c               own check, which takes the default c alias
    multi-a/multi-b        multi-target command (appears joined with /)
    wrapped-a/wrapped-b    multi-target command wrapped over two lines
+   configured-command     command whose settings sit above its rule
    no-desc-command        
 
 === diff: scope-filter-group from scope-filter-single ===
@@ -891,8 +931,8 @@ Available commands:
   app
    commands
 @@ @@
-    multi-a/multi-b        multi-target command (appears joined with /)
     wrapped-a/wrapped-b    multi-target command wrapped over two lines
+    configured-command     command whose settings sit above its rule
     no-desc-command        
 + local
 +  local-mk-command        command from .local/test.mk auto-include
@@ -935,6 +975,7 @@ Available commands:
 -   check, c               own check, which takes the default c alias
 -   multi-a/multi-b        multi-target command (appears joined with /)
 -   wrapped-a/wrapped-b    multi-target command wrapped over two lines
+-   configured-command     command whose settings sit above its rule
 -   no-desc-command        
 
 === diff: ifdef-defined from verbosity-vvv ===
@@ -1088,27 +1129,35 @@ Available commands:
  [35mbrnshkr[0m
   [35mconfig[0m
    [36mCONFIG                    [0m  [90m?=                                                   ([35mlocal[0m[90m/[35mdist[0m[90m to pin the config, else the first found)[0m
-   [36mARCHIVE_EXTRA_PATHS       [0m  [90m?=                                                   (extra paths an archive ships, a trailing [35m/[0m[90m for a directory)[0m
-   [36mFRESH_KEEP                [0m  [90m?=  /$(_LOCAL_DIR)/ *.local *.local.* /.idea/ /.vsc… (patterns [35mfresh[0m[90m keeps, unless [35m--all[0m[90m is passed)[0m
+   [36mBRNSHKR_CONVENTIONS       [0m  [90m?=  $(if $(filter brnshkr @brnshkr,$(VENDOR)),1)     (whether the @brnshkr conventions go into [35mAGENTS.md[0m[90m, on for the [35mbrnshkr[0m[90m vendor)[0m
+   [36mARCHIVE_EXTRA_PATHS       [0m  [90m?=  $(if $(_HAS_SYMFONY),assets/ bin/console config… (extra paths an archive ships, a trailing [35m/[0m[90m for a directory)[0m
+   [36mFRESH_KEEP                [0m  [90m?=  /$(_LOCAL_DIR)/ *.local *.local.* /.idea/ /.vsc… (patterns [35mfresh[0m[90m keeps outside the dependency directories, unless [35m--all[0m[90m is passed)[0m
    [36mGIT_HOOKS                 [0m  [90m?=  $(if $(_HAS_COMMITLINT),commit-msg=$(call _targ… (git hooks this project installs, as [35m<hook>=<target>[0m[90m pairs)[0m
    [35mdirectories[0m
     [36mCONFIG_DIR               [0m  [90m?=  ./conf                                           (directory holding the project's own tool configs)[0m
     [36mLOCAL_DIR                [0m  [90m?=  ./.local                                         (directory holding a developer's private files)[0m
     [36mCACHE_DIR                [0m  [90m?=  ./.cache                                         (directory the tools keep their caches in)[0m
+   [35mpackage[0m
+    [36mVENDOR                   [0m  [90m?=  $(if $(findstring /,$(_MANIFEST_NAME)),$(firstw… (vendor name, taken from the manifest when unset)[0m
+    [36mPACKAGE                  [0m  [90m?=  $(or $(lastword $(subst /, ,$(_MANIFEST_NAME)))… (package name, from the manifest or directory when unset)[0m
+    [36mVERSION                  [0m  [90m?=  0.0.0-dev                                        (package version)[0m
+   [35mdotenv[0m
+    [36mDOTENV                   [0m  [90m?=  1                                                (base path of the environment files, [35m1[0m[90m for [35m.env[0m[90m, [35m0[0m[90m none)[0m
+    [36mDOTENV_ENV_KEY           [0m  [90m?=  APP_ENV                                          (variable holding the current environment)[0m
+    [36mDOTENV_DEFAULT_ENV       [0m  [90m?=  dev                                              (environment assumed when the variable is unset)[0m
+    [36mDOTENV_TEST_ENVS         [0m  [90m?=  test                                             (environments that skip the [35m.env.local[0m[90m file)[0m
+    [36mDOTENV_STAGES            [0m  [90m:=  $(if $(_DOTENV_BASE),$(filter-out local local.p… (stages the [35m.env.<stage>[0m[90m files name)[0m
    [35mtargets[0m
     [36mTARGET_PREFIX            [0m  [90m?=                                                   (prefixes every target, so [35mbrnshkr[0m[90m gives [35mbrnshkr-lint[0m[90m)[0m
     [36mCOLLISION_PREFIX         [0m  [90m?=  brnshkr                                          (namespace for a shared target whose name this project uses)[0m
     [36mTARGET_ALIASES           [0m  [90m?=  h=help $(if $(call _get_goal,check),c=check) $(… (short names for targets, as [35m<alias>=<target>[0m[90m pairs)[0m
     [36mPHONY                    [0m  [90m?=  1                                                (targets marked [35m.PHONY[0m[90m, [35mshared[0m[90m ones only, or [35m0[0m[90m none)[0m
-   [35mpackage[0m
-    [36mVENDOR                   [0m  [90m?=  $(if $(findstring /,$(_MANIFEST_NAME)),$(firstw… (vendor name, taken from the manifest when unset)[0m
-    [36mPACKAGE                  [0m  [90m?=  $(or $(lastword $(subst /, ,$(_MANIFEST_NAME)))… (package name, from the manifest or directory when unset)[0m
-    [36mVERSION                  [0m  [90m?=  0.0.0-dev                                        (package version)[0m
   [35mtools[0m
    [35mruntimes[0m
     [36mSHELL                    [0m  [90m:=  $(if $(filter-out default,$(origin SHELL)),$(SH… (shell the recipes run in)[0m
     [36mPHP                      [0m  [90m?=  $(RUN) php                                       (command that runs [35mphp[0m[90m)[0m
     [36mNODE                     [0m  [90m?=  node                                             (command that runs [35mnode[0m[90m)[0m
+    [36mJS_EXEC                  [0m  [90m?=  $(if $(_HAS_BUN),$(BUN) $(BUN_FLAGS) x,$(RUN) $… (command that runs a JavaScript tool, picked from [35mpackageManager[0m[90m or the lock file)[0m
     [36mDOCKER                   [0m  [90m?=  docker                                           (command that runs [35mdocker[0m[90m)[0m
     [36mDOCKER_COMPOSE           [0m  [90m?=  $(DOCKER) compose                                (command that runs [35mcompose[0m[90m)[0m
    [35mutilities[0m
@@ -1125,12 +1174,14 @@ Available commands:
     [36mFIND                     [0m  [90m?=  find                                             (path to [35mfind[0m[90m binary)[0m
     [36mGIT                      [0m  [90m?=  git                                              (path to [35mgit[0m[90m binary)[0m
     [36mID                       [0m  [90m?=  id                                               (path to [35mid[0m[90m binary)[0m
+    [36mLESS_BIN                 [0m  [90m?=  less                                             (path to [35mless[0m[90m binary)[0m
     [36mLN                       [0m  [90m?=  ln                                               (path to [35mln[0m[90m binary)[0m
     [36mLS                       [0m  [90m?=  ls                                               (path to [35mls[0m[90m binary)[0m
     [36mMKDIR                    [0m  [90m?=  mkdir                                            (path to [35mmkdir[0m[90m binary)[0m
     [36mMKTEMP                   [0m  [90m?=  mktemp                                           (path to [35mmktemp[0m[90m binary)[0m
     [36mMV                       [0m  [90m?=  mv                                               (path to [35mmv[0m[90m binary)[0m
     [36mPS                       [0m  [90m?=  ps                                               (path to [35mps[0m[90m binary)[0m
+    [36mREADLINK                 [0m  [90m?=  readlink                                         (path to [35mreadlink[0m[90m binary)[0m
     [36mRM                       [0m  [90m:=  $(if $(filter-out default,$(origin RM)),$(RM),r… (path to [35mrm[0m[90m binary)[0m
     [36mSCRIPT                   [0m  [90m?=  script                                           (path to [35mscript[0m[90m binary)[0m
     [36mSECURITY                 [0m  [90m?=  security                                         (path to macOS's [35msecurity[0m[90m binary)[0m
@@ -1143,21 +1194,27 @@ Available commands:
     [36mTR                       [0m  [90m?=  tr                                               (path to [35mtr[0m[90m binary)[0m
     [36mUPDATE_CA_CERTS          [0m  [90m?=  update-ca-certificates                           (path to [35mupdate-ca-certificates[0m[90m binary)[0m
     [36mWSLPATH                  [0m  [90m?=  wslpath                                          (path to [35mwslpath[0m[90m binary)[0m
+    [36mXARGS                    [0m  [90m?=  xargs                                            (path to [35mxargs[0m[90m binary)[0m
   [35mcontainer[0m
-   [36mCOMPOSE_FILE              [0m  [90m?=  $(_DOTENV_COMPOSE_FILE)                          (Compose files, colon-separated, instead of this project's)[0m
-   [36mAPP_SERVICE               [0m  [90m?=  app                                              (Compose service the tools run in, empty for this machine)[0m
+   [36mCOMPOSE_FILE              [0m  [90m?=                                                   (Compose files, colon-separated, instead of this project's)[0m
+   [36mAPP_SERVICE               [0m  [90m?=  php-app bun-app                                  (Compose services the tools run in, the first one the Compose files define, empty for this machine)[0m
+   [36mCLI_SERVICE               [0m  [90m?=  cli                                              (Compose service the tools run in where the project defines none of [35mAPP_SERVICE[0m[90m)[0m
    [36mAPP_SERVICE_MODE          [0m  [90m?=  exec                                             ([35mrun[0m[90m starts a throwaway container instead of entering one)[0m
+   [36mCONTAINER_KEYS            [0m  [90m?=                                                   (more variables a target hands to its container tool, read from the environment)[0m
    [36mACTIONLINT_SERVICE        [0m  [90m?=  actionlint                                       (Compose service [35mactionlint[0m[90m runs in, where the project has one)[0m
    [36mHADOLINT_SERVICE          [0m  [90m?=  hadolint                                         (Compose service [35mhadolint[0m[90m runs in, where the project has one)[0m
    [36mNODE_SERVICE              [0m  [90m?=  node                                             (Compose service [35mnode[0m[90m runs in, where the project has one, empty to run it on the host)[0m
    [36mSEMGREP_SERVICE           [0m  [90m?=  semgrep                                          (Compose service [35msemgrep[0m[90m runs in, where the project has one)[0m
-   [36mIS_IN_CONTAINER           [0m  [90m?=  $(if $(wildcard /.dockerenv /run/.containerenv)… (whether the tools already run in a container)[0m
-   [36mRUN                       [0m  [90m?=  $(call run_in,$(APP_SERVICE))                    (command the tools run through, empty on this machine)[0m
+   [36mSHELLCHECK_SERVICE        [0m  [90m?=  shellcheck                                       (Compose service [35mshellcheck[0m[90m runs in, where the project has one)[0m
+   [36mIS_IN_CONTAINER           [0m  [90m?=  $(if $(wildcard $(_CONTAINER_MARKERS)),1)        (whether the tools already run in a container)[0m
+   [36mRUN                       [0m  [90m?=  $(call run_in,$(_TOOL_SERVICE))                  (command the tools run through, empty on this machine)[0m
    [36mAPP_DIR                   [0m  [90m?=  $(or $(_SERVICE_DIRECTORY),$(CURDIR))            (where the tools see the sources, not [35mCURDIR[0m[90m in a container)[0m
    [36mHOST_UID                  [0m  [90m?=  $(or $(word 1,$(_HOST_IDS)),1000)                (user a container writes the bind mount as)[0m
    [36mHOST_GID                  [0m  [90m?=  $(or $(word 2,$(_HOST_IDS)),1000)                (group a container writes the bind mount as)[0m
    [36mHOST_APP_DIR              [0m  [90m?=  $(CURDIR)                                        (where this project sits on this machine, bound by Compose)[0m
-   [36mFORGE_REPOSITORY          [0m  [90m?=  $(or $(_DOTENV_FORGE_REPOSITORY),ghcr.io/brnshk… (where forge's images and Compose fragments are published)[0m
+   [36mFORGE_NAMESPACE           [0m  [90m?=  docker.io/brnshkr                                (where forge's images and Compose fragments are published)[0m
+   [36mFORGE_IMAGE_NAMESPACE     [0m  [90m?=  $(FORGE_NAMESPACE)                               (where forge's images are published)[0m
+   [36mFORGE_FRAGMENT_NAMESPACE  [0m  [90m?=  $(FORGE_NAMESPACE)                               (where forge's Compose fragments are published)[0m
    [36mCOMPOSE_FILES             [0m  [90m =  $(or $(subst :, ,$(COMPOSE_FILE)),$(_COMPOSE_CA… (Compose files the container targets use)[0m
   [35moutput[0m
    [36mDEBUG                     [0m  [90m?=                                                   (whether each command is echoed)[0m
@@ -1166,16 +1223,11 @@ Available commands:
    [36mTRACE_PREFIX              [0m  [90m?=  $(if $(_IS_TRACE),,@)$(_ANNOUNCE_IN_SHELL)       (prefix for a line only [35mTRACE[0m[90m echoes)[0m
    [36mANNOUNCEMENT              [0m  [90m?=  Running `%s`                                     (message before each target a verb runs, [35m%s[0m[90m the target)[0m
    [36mBRNSHKR_CONFIG_ERROR_CODE [0m  [90m?=  69                                               (the error code for custom errors thrown by this Makefile)[0m
-  [35mdotenv[0m
-   [36mDOTENV                    [0m  [90m?=  1                                                (base path of the environment files, [35m1[0m[90m for [35m.env[0m[90m, [35m0[0m[90m none)[0m
-   [36mDOTENV_ENV_KEY            [0m  [90m?=  APP_ENV                                          (variable naming the current environment)[0m
-   [36mDOTENV_DEFAULT_ENV        [0m  [90m?=  dev                                              (environment assumed when the variable is unset)[0m
-   [36mDOTENV_TEST_ENVS          [0m  [90m?=  test                                             (environments that skip the [35m.env.local[0m[90m file)[0m
-   [36mDOTENV_STAGES             [0m  [90m:=  $(filter-out local %.local %.example,$(patsubst… (stages the [35m.env.<stage>[0m[90m files name)[0m
   [35mtheming[0m
    [36mINDENT                    [0m  [90m?=  1                                                (indent used in [35mmake help[0m[90m output)[0m
    [36mVALUE_WIDTH               [0m  [90m?=  48                                               (widest value column in [35mmake help[0m[90m outside a terminal)[0m
    [36mNO_COLOR                  [0m  [90m?=                                                   (whether color is off, on for any value per no-color.org)[0m
+   [36mDO_NOT_TRACK              [0m  [90m?=  1                                                (whether tools skip their telemetry, off for a false value per donottrack.sh)[0m
    [36mTHEME                     [0m  [90m?=                                                   (the theme to use)[0m
    [36mTHEME_BRNSHKR             [0m  [90m:=  brnshkr[0m
    [36mTHEME_SYMFONY             [0m  [90m:=  symfony[0m
@@ -1233,10 +1285,13 @@ Available commands:
    [36mFIX_TARGETS               [0m  [90m?=                                                   (this project's own targets, run by [35mfix[0m[90m)[0m
    [36mGROUP_TARGETS             [0m  [90m?=                                                   (this project's own targets, run by [35mgroup[0m[90m)[0m
    [36mTEST_TARGETS              [0m  [90m?=                                                   (this project's own targets, run by [35mtest[0m[90m)[0m
+   [36mTEST_COVERAGE             [0m  [90m?=                                                   (whether [35mtest[0m[90m runs [35mphpunit-coverage[0m[90m instead of [35mphpunit[0m[90m where Xdebug or PCOV is loaded)[0m
    [36mTEST_MATRIX               [0m  [90m?=                                                   (rows of images and dependency constraints [35mtest-matrix[0m[90m runs)[0m
-   [36mTEST_MATRIX_IMAGE_KEY     [0m  [90m?=  FORGE_IMAGE                                      (variable naming the image the Compose file runs)[0m
+   [36mTEST_MATRIX_IMAGE_KEY     [0m  [90m?=  $(if $(filter cli-chromium %-cli-chromium,$(_SE… (variable naming the image the Compose file runs)[0m
    [36mCI_TARGETS                [0m  [90m?=  $(_CI_TARGETS)                                   (targets [35mci[0m[90m runs in order)[0m
-   [36mCI_SUMMARY_FILE           [0m  [90m?=  $(GITHUB_STEP_SUMMARY)                           (markdown file [35mcheck[0m[90m, [35maudit[0m[90m, [35mtest[0m[90m and [35mtest-matrix[0m[90m add their rows to)[0m
+   [36mCI_SUMMARY_FILE           [0m  [90m?=  $(GITHUB_STEP_SUMMARY)                           (markdown file [35mcheck[0m[90m, [35maudit[0m[90m, [35mtest[0m[90m, and [35mtest-matrix[0m[90m add their rows to)[0m
+   [36mCI_JOB_ID                 [0m  [90m?=                                                   (ID of the CI job whose log a failed summary row links, e.g. GitHub's [35mjob.check_run_id[0m[90m)[0m
+   [36mDIST_TARGETS              [0m  [90m?=  $(_DIST_TARGETS)                                 (targets [35mdist[0m[90m runs in order)[0m
    [36mFIXTURE_TARGETS           [0m  [90m?=                                                   (this project's own targets, run by [35mfixtures[0m[90m for its tests)[0m
   [35msetup[0m
    [36mSTARTUP_TARGETS           [0m  [90m?=                                                   (this project's own targets, run by [35mstartup[0m[90m after installs)[0m
@@ -1246,6 +1301,7 @@ Available commands:
    [36mCHANGELOG_URL             [0m  [90m?=                                                   (base URL a commit hash links to)[0m
    [36mCHANGELOG_DIR             [0m  [90m?=  $(CURDIR)/changelog                              (directory the release notes are written to)[0m
    [36mCHANGELOG_TITLE           [0m  [90m?=  \# Changelog                                     (heading a new changelog file starts with)[0m
+   [36mCHANGELOG_INITIAL         [0m  [90m?=  Initial release                                  (text the first release carries instead of its commits, empty to list them)[0m
    [36mCHANGELOG_SKIPPED_COMMITS [0m  [90m?=  chore(hygiene) chore(release)                    ([35mtype(scope)[0m[90m pairs left out of the changelog)[0m
    [36mCHANGELOG_SKIPPED_TYPES   [0m  [90m?=  test style build                                 (commit types left out of the changelog)[0m
    [36mCHANGELOG_GROUPS          [0m  [90m?=  dependencies=📦_Dependencies a11y=♿_Accessibil… (headings per root, as [35m<root>=<heading>[0m[90m pairs, [35m_[0m[90m a space)[0m
@@ -1257,10 +1313,21 @@ Available commands:
    [36mSEMVER_PRERELEASE_STRICT  [0m  [90m?=  (alpha|beta|rc)(\.(0|[1-9][0-9]*))?              (the narrower one npm and Composer share, spelled npm's way)[0m
    [36mSEMVER_BUILD              [0m  [90m?=  [0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*                  (build metadata, which neither registry publishes)[0m
    [36mSEMVER_REGEX              [0m  [90m?=  $(SEMVER_NUMBER)\.$(SEMVER_NUMBER)\.$(SEMVER_NU… (the semver grammar, as a POSIX extended regular expression)[0m
+  [35mimage[0m
+   [36mIMAGE_NAME                [0m  [90m?=                                                   (image [35mimage[0m[90m builds, set in a stage's environment file)[0m
+   [36mIMAGE_TARGET              [0m  [90m?=                                                   (Dockerfile stage [35mimage[0m[90m builds, empty for the last one)[0m
+   [36mIMAGE_DOCKERFILE          [0m  [90m?=                                                   (Dockerfile [35mimage[0m[90m builds from, empty for [35m<IMAGE_NAME>.Dockerfile[0m[90m, [35mDockerfile[0m[90m, or forge's generic one)[0m
+   [36mIMAGE_CONTEXT             [0m  [90m?=                                                   (directory [35mimage[0m[90m builds from, empty for the files Git tracks)[0m
+   [36mIMAGE_REFERENCE           [0m  [90m?=  $(_IMAGE_REFERENCE)                              (reference [35mimage[0m[90m tags the build with)[0m
+   [36mIMAGE_FLAGS               [0m  [90m?=  --load                                           (flags passed to [35mdocker buildx build[0m[90m)[0m
+  [35mdependencies[0m
+   [36mMINIMUM_RELEASE_AGE       [0m  [90m?=  604800                                           (seconds a version must be out before Bun or Composer installs it, empty for no wait)[0m
   [35mhadolint[0m
    [36mHADOLINT_CONFIG           [0m  [90m?=  $(call _config,$(APP_DIR)/$(_CONFIG_DIR)/hadoli… (path to [35mhadolint[0m[90m config)[0m
   [35mactionlint[0m
    [36mACTIONLINT_CONFIG         [0m  [90m?=  $(call _config,$(APP_DIR)/$(_CONFIG_DIR)/action… (path to [35mactionlint[0m[90m config)[0m
+  [35mshellcheck[0m
+   [36mSHELLCHECK_CONFIG         [0m  [90m?=  $(call _config,$(APP_DIR)/$(_CONFIG_DIR)/shellc… (path to [35mshellcheck[0m[90m config)[0m
  [35mapp[0m
   [35mvariables[0m
    [36mBASE_URL                  [0m  [90m?=  https://example.com                              (base URL for the application)[0m
@@ -1302,7 +1369,7 @@ Available commands:
     [90mreturns: string[0m
 
    [36mlog[0m
-    [90mPrints a message behind the [35m<VENDOR>/<PACKAGE>[0m[90m label.[0m
+    [90mPrints a message behind the [35m<VENDOR>/<PACKAGE>[0m[90m label to stderr.[0m
     [90mAnything in backticks renders as inline code, and keeps its backticks where color is off.[0m
     [90mThe message is a [35mprintf[0m[90m format, so a value goes in as an argument rather than being pasted in.[0m
     [90mA literal comma has to be written as [35m$(_COMMA)[0m[90m.[0m
@@ -1368,7 +1435,7 @@ Available commands:
   [36mlocal-make-mk-command      [0m  [90mcommand from .local/make/test.mk auto-include[0m
  [35mbrnshkr[0m
   [35mcommon[0m
-   [36mhelp, h                   [0m  [90mshows this help, narrowed by scope, widened by [35mv[0m[90m to [35mvvv[0m[90m[0m
+   [36mhelp, h                   [0m  [90mshows this help, narrowed by scope, widened by [35mv[0m[90m to [35mvvv[0m[90m, in a pager on a terminal[0m
    [36mfixtures                  [0m  [90mbuilds the fixtures this project's tests read[0m
   [35msetup[0m
    [36mstartup                   [0m  [90minstalls everything and writes missing files[0m
@@ -1380,6 +1447,8 @@ Available commands:
   [35mrelease[0m
    [36mchangelog                 [0m  [90mprints the changelog, or writes it to [35mCHANGELOG_DIR[0m[90m[0m
    [36mpack                      [0m  [90mpacks every stack's package to [35m./.local[0m[90m[0m
+  [35mimage[0m
+   [36mimage                     [0m  [90mbuilds the stage's [35mIMAGE_NAME[0m[90m[0m
  [35mapp[0m
   [35mcommands[0m
    [36mroot-makefile-command     [0m  [90mcommand from root Makefile auto-include[0m
@@ -1387,6 +1456,7 @@ Available commands:
    [36mhidden-command            [0m  [90mshown at verbosity >= 1[0m
    [36mmulti-a/multi-b           [0m  [90mmulti-target command (appears joined with /)[0m
    [36mwrapped-a/wrapped-b       [0m  [90mmulti-target command wrapped over two lines[0m
+   [36mconfigured-command        [0m  [90mcommand whose settings sit above its rule[0m
    [36mno-desc-command           [0m  [90m[0m
   [35mverbose-group[0m
    [36mverbose-command           [0m  [90mshown at verbosity >= 1[0m
@@ -1430,27 +1500,35 @@ Available commands:
  [33mbrnshkr[0m
   [33mconfig[0m
    [32mCONFIG                    [0m  [0m?=                                                   ([33mlocal[0m[0m/[33mdist[0m[0m to pin the config, else the first found)[0m
-   [32mARCHIVE_EXTRA_PATHS       [0m  [0m?=                                                   (extra paths an archive ships, a trailing [33m/[0m[0m for a directory)[0m
-   [32mFRESH_KEEP                [0m  [0m?=  /$(_LOCAL_DIR)/ *.local *.local.* /.idea/ /.vsc… (patterns [33mfresh[0m[0m keeps, unless [33m--all[0m[0m is passed)[0m
+   [32mBRNSHKR_CONVENTIONS       [0m  [0m?=  $(if $(filter brnshkr @brnshkr,$(VENDOR)),1)     (whether the @brnshkr conventions go into [33mAGENTS.md[0m[0m, on for the [33mbrnshkr[0m[0m vendor)[0m
+   [32mARCHIVE_EXTRA_PATHS       [0m  [0m?=  $(if $(_HAS_SYMFONY),assets/ bin/console config… (extra paths an archive ships, a trailing [33m/[0m[0m for a directory)[0m
+   [32mFRESH_KEEP                [0m  [0m?=  /$(_LOCAL_DIR)/ *.local *.local.* /.idea/ /.vsc… (patterns [33mfresh[0m[0m keeps outside the dependency directories, unless [33m--all[0m[0m is passed)[0m
    [32mGIT_HOOKS                 [0m  [0m?=  $(if $(_HAS_COMMITLINT),commit-msg=$(call _targ… (git hooks this project installs, as [33m<hook>=<target>[0m[0m pairs)[0m
    [33mdirectories[0m
     [32mCONFIG_DIR               [0m  [0m?=  ./conf                                           (directory holding the project's own tool configs)[0m
     [32mLOCAL_DIR                [0m  [0m?=  ./.local                                         (directory holding a developer's private files)[0m
     [32mCACHE_DIR                [0m  [0m?=  ./.cache                                         (directory the tools keep their caches in)[0m
+   [33mpackage[0m
+    [32mVENDOR                   [0m  [0m?=  $(if $(findstring /,$(_MANIFEST_NAME)),$(firstw… (vendor name, taken from the manifest when unset)[0m
+    [32mPACKAGE                  [0m  [0m?=  $(or $(lastword $(subst /, ,$(_MANIFEST_NAME)))… (package name, from the manifest or directory when unset)[0m
+    [32mVERSION                  [0m  [0m?=  0.0.0-dev                                        (package version)[0m
+   [33mdotenv[0m
+    [32mDOTENV                   [0m  [0m?=  1                                                (base path of the environment files, [33m1[0m[0m for [33m.env[0m[0m, [33m0[0m[0m none)[0m
+    [32mDOTENV_ENV_KEY           [0m  [0m?=  APP_ENV                                          (variable holding the current environment)[0m
+    [32mDOTENV_DEFAULT_ENV       [0m  [0m?=  dev                                              (environment assumed when the variable is unset)[0m
+    [32mDOTENV_TEST_ENVS         [0m  [0m?=  test                                             (environments that skip the [33m.env.local[0m[0m file)[0m
+    [32mDOTENV_STAGES            [0m  [0m:=  $(if $(_DOTENV_BASE),$(filter-out local local.p… (stages the [33m.env.<stage>[0m[0m files name)[0m
    [33mtargets[0m
     [32mTARGET_PREFIX            [0m  [0m?=                                                   (prefixes every target, so [33mbrnshkr[0m[0m gives [33mbrnshkr-lint[0m[0m)[0m
     [32mCOLLISION_PREFIX         [0m  [0m?=  brnshkr                                          (namespace for a shared target whose name this project uses)[0m
     [32mTARGET_ALIASES           [0m  [0m?=  h=help $(if $(call _get_goal,check),c=check) $(… (short names for targets, as [33m<alias>=<target>[0m[0m pairs)[0m
     [32mPHONY                    [0m  [0m?=  1                                                (targets marked [33m.PHONY[0m[0m, [33mshared[0m[0m ones only, or [33m0[0m[0m none)[0m
-   [33mpackage[0m
-    [32mVENDOR                   [0m  [0m?=  $(if $(findstring /,$(_MANIFEST_NAME)),$(firstw… (vendor name, taken from the manifest when unset)[0m
-    [32mPACKAGE                  [0m  [0m?=  $(or $(lastword $(subst /, ,$(_MANIFEST_NAME)))… (package name, from the manifest or directory when unset)[0m
-    [32mVERSION                  [0m  [0m?=  0.0.0-dev                                        (package version)[0m
   [33mtools[0m
    [33mruntimes[0m
     [32mSHELL                    [0m  [0m:=  $(if $(filter-out default,$(origin SHELL)),$(SH… (shell the recipes run in)[0m
     [32mPHP                      [0m  [0m?=  $(RUN) php                                       (command that runs [33mphp[0m[0m)[0m
     [32mNODE                     [0m  [0m?=  node                                             (command that runs [33mnode[0m[0m)[0m
+    [32mJS_EXEC                  [0m  [0m?=  $(if $(_HAS_BUN),$(BUN) $(BUN_FLAGS) x,$(RUN) $… (command that runs a JavaScript tool, picked from [33mpackageManager[0m[0m or the lock file)[0m
     [32mDOCKER                   [0m  [0m?=  docker                                           (command that runs [33mdocker[0m[0m)[0m
     [32mDOCKER_COMPOSE           [0m  [0m?=  $(DOCKER) compose                                (command that runs [33mcompose[0m[0m)[0m
    [33mutilities[0m
@@ -1467,12 +1545,14 @@ Available commands:
     [32mFIND                     [0m  [0m?=  find                                             (path to [33mfind[0m[0m binary)[0m
     [32mGIT                      [0m  [0m?=  git                                              (path to [33mgit[0m[0m binary)[0m
     [32mID                       [0m  [0m?=  id                                               (path to [33mid[0m[0m binary)[0m
+    [32mLESS_BIN                 [0m  [0m?=  less                                             (path to [33mless[0m[0m binary)[0m
     [32mLN                       [0m  [0m?=  ln                                               (path to [33mln[0m[0m binary)[0m
     [32mLS                       [0m  [0m?=  ls                                               (path to [33mls[0m[0m binary)[0m
     [32mMKDIR                    [0m  [0m?=  mkdir                                            (path to [33mmkdir[0m[0m binary)[0m
     [32mMKTEMP                   [0m  [0m?=  mktemp                                           (path to [33mmktemp[0m[0m binary)[0m
     [32mMV                       [0m  [0m?=  mv                                               (path to [33mmv[0m[0m binary)[0m
     [32mPS                       [0m  [0m?=  ps                                               (path to [33mps[0m[0m binary)[0m
+    [32mREADLINK                 [0m  [0m?=  readlink                                         (path to [33mreadlink[0m[0m binary)[0m
     [32mRM                       [0m  [0m:=  $(if $(filter-out default,$(origin RM)),$(RM),r… (path to [33mrm[0m[0m binary)[0m
     [32mSCRIPT                   [0m  [0m?=  script                                           (path to [33mscript[0m[0m binary)[0m
     [32mSECURITY                 [0m  [0m?=  security                                         (path to macOS's [33msecurity[0m[0m binary)[0m
@@ -1485,21 +1565,27 @@ Available commands:
     [32mTR                       [0m  [0m?=  tr                                               (path to [33mtr[0m[0m binary)[0m
     [32mUPDATE_CA_CERTS          [0m  [0m?=  update-ca-certificates                           (path to [33mupdate-ca-certificates[0m[0m binary)[0m
     [32mWSLPATH                  [0m  [0m?=  wslpath                                          (path to [33mwslpath[0m[0m binary)[0m
+    [32mXARGS                    [0m  [0m?=  xargs                                            (path to [33mxargs[0m[0m binary)[0m
   [33mcontainer[0m
-   [32mCOMPOSE_FILE              [0m  [0m?=  $(_DOTENV_COMPOSE_FILE)                          (Compose files, colon-separated, instead of this project's)[0m
-   [32mAPP_SERVICE               [0m  [0m?=  app                                              (Compose service the tools run in, empty for this machine)[0m
+   [32mCOMPOSE_FILE              [0m  [0m?=                                                   (Compose files, colon-separated, instead of this project's)[0m
+   [32mAPP_SERVICE               [0m  [0m?=  php-app bun-app                                  (Compose services the tools run in, the first one the Compose files define, empty for this machine)[0m
+   [32mCLI_SERVICE               [0m  [0m?=  cli                                              (Compose service the tools run in where the project defines none of [33mAPP_SERVICE[0m[0m)[0m
    [32mAPP_SERVICE_MODE          [0m  [0m?=  exec                                             ([33mrun[0m[0m starts a throwaway container instead of entering one)[0m
+   [32mCONTAINER_KEYS            [0m  [0m?=                                                   (more variables a target hands to its container tool, read from the environment)[0m
    [32mACTIONLINT_SERVICE        [0m  [0m?=  actionlint                                       (Compose service [33mactionlint[0m[0m runs in, where the project has one)[0m
    [32mHADOLINT_SERVICE          [0m  [0m?=  hadolint                                         (Compose service [33mhadolint[0m[0m runs in, where the project has one)[0m
    [32mNODE_SERVICE              [0m  [0m?=  node                                             (Compose service [33mnode[0m[0m runs in, where the project has one, empty to run it on the host)[0m
    [32mSEMGREP_SERVICE           [0m  [0m?=  semgrep                                          (Compose service [33msemgrep[0m[0m runs in, where the project has one)[0m
-   [32mIS_IN_CONTAINER           [0m  [0m?=  $(if $(wildcard /.dockerenv /run/.containerenv)… (whether the tools already run in a container)[0m
-   [32mRUN                       [0m  [0m?=  $(call run_in,$(APP_SERVICE))                    (command the tools run through, empty on this machine)[0m
+   [32mSHELLCHECK_SERVICE        [0m  [0m?=  shellcheck                                       (Compose service [33mshellcheck[0m[0m runs in, where the project has one)[0m
+   [32mIS_IN_CONTAINER           [0m  [0m?=  $(if $(wildcard $(_CONTAINER_MARKERS)),1)        (whether the tools already run in a container)[0m
+   [32mRUN                       [0m  [0m?=  $(call run_in,$(_TOOL_SERVICE))                  (command the tools run through, empty on this machine)[0m
    [32mAPP_DIR                   [0m  [0m?=  $(or $(_SERVICE_DIRECTORY),$(CURDIR))            (where the tools see the sources, not [33mCURDIR[0m[0m in a container)[0m
    [32mHOST_UID                  [0m  [0m?=  $(or $(word 1,$(_HOST_IDS)),1000)                (user a container writes the bind mount as)[0m
    [32mHOST_GID                  [0m  [0m?=  $(or $(word 2,$(_HOST_IDS)),1000)                (group a container writes the bind mount as)[0m
    [32mHOST_APP_DIR              [0m  [0m?=  $(CURDIR)                                        (where this project sits on this machine, bound by Compose)[0m
-   [32mFORGE_REPOSITORY          [0m  [0m?=  $(or $(_DOTENV_FORGE_REPOSITORY),ghcr.io/brnshk… (where forge's images and Compose fragments are published)[0m
+   [32mFORGE_NAMESPACE           [0m  [0m?=  docker.io/brnshkr                                (where forge's images and Compose fragments are published)[0m
+   [32mFORGE_IMAGE_NAMESPACE     [0m  [0m?=  $(FORGE_NAMESPACE)                               (where forge's images are published)[0m
+   [32mFORGE_FRAGMENT_NAMESPACE  [0m  [0m?=  $(FORGE_NAMESPACE)                               (where forge's Compose fragments are published)[0m
    [32mCOMPOSE_FILES             [0m  [0m =  $(or $(subst :, ,$(COMPOSE_FILE)),$(_COMPOSE_CA… (Compose files the container targets use)[0m
   [33moutput[0m
    [32mDEBUG                     [0m  [0m?=                                                   (whether each command is echoed)[0m
@@ -1508,16 +1594,11 @@ Available commands:
    [32mTRACE_PREFIX              [0m  [0m?=  $(if $(_IS_TRACE),,@)$(_ANNOUNCE_IN_SHELL)       (prefix for a line only [33mTRACE[0m[0m echoes)[0m
    [32mANNOUNCEMENT              [0m  [0m?=  Running `%s`                                     (message before each target a verb runs, [33m%s[0m[0m the target)[0m
    [32mBRNSHKR_CONFIG_ERROR_CODE [0m  [0m?=  69                                               (the error code for custom errors thrown by this Makefile)[0m
-  [33mdotenv[0m
-   [32mDOTENV                    [0m  [0m?=  1                                                (base path of the environment files, [33m1[0m[0m for [33m.env[0m[0m, [33m0[0m[0m none)[0m
-   [32mDOTENV_ENV_KEY            [0m  [0m?=  APP_ENV                                          (variable naming the current environment)[0m
-   [32mDOTENV_DEFAULT_ENV        [0m  [0m?=  dev                                              (environment assumed when the variable is unset)[0m
-   [32mDOTENV_TEST_ENVS          [0m  [0m?=  test                                             (environments that skip the [33m.env.local[0m[0m file)[0m
-   [32mDOTENV_STAGES             [0m  [0m:=  $(filter-out local %.local %.example,$(patsubst… (stages the [33m.env.<stage>[0m[0m files name)[0m
   [33mtheming[0m
    [32mINDENT                    [0m  [0m?=  1                                                (indent used in [33mmake help[0m[0m output)[0m
    [32mVALUE_WIDTH               [0m  [0m?=  48                                               (widest value column in [33mmake help[0m[0m outside a terminal)[0m
    [32mNO_COLOR                  [0m  [0m?=                                                   (whether color is off, on for any value per no-color.org)[0m
+   [32mDO_NOT_TRACK              [0m  [0m?=  1                                                (whether tools skip their telemetry, off for a false value per donottrack.sh)[0m
    [32mTHEME                     [0m  [0m?=                                                   (the theme to use)[0m
    [32mTHEME_BRNSHKR             [0m  [0m:=  brnshkr[0m
    [32mTHEME_SYMFONY             [0m  [0m:=  symfony[0m
@@ -1575,10 +1656,13 @@ Available commands:
    [32mFIX_TARGETS               [0m  [0m?=                                                   (this project's own targets, run by [33mfix[0m[0m)[0m
    [32mGROUP_TARGETS             [0m  [0m?=                                                   (this project's own targets, run by [33mgroup[0m[0m)[0m
    [32mTEST_TARGETS              [0m  [0m?=                                                   (this project's own targets, run by [33mtest[0m[0m)[0m
+   [32mTEST_COVERAGE             [0m  [0m?=                                                   (whether [33mtest[0m[0m runs [33mphpunit-coverage[0m[0m instead of [33mphpunit[0m[0m where Xdebug or PCOV is loaded)[0m
    [32mTEST_MATRIX               [0m  [0m?=                                                   (rows of images and dependency constraints [33mtest-matrix[0m[0m runs)[0m
-   [32mTEST_MATRIX_IMAGE_KEY     [0m  [0m?=  FORGE_IMAGE                                      (variable naming the image the Compose file runs)[0m
+   [32mTEST_MATRIX_IMAGE_KEY     [0m  [0m?=  $(if $(filter cli-chromium %-cli-chromium,$(_SE… (variable naming the image the Compose file runs)[0m
    [32mCI_TARGETS                [0m  [0m?=  $(_CI_TARGETS)                                   (targets [33mci[0m[0m runs in order)[0m
-   [32mCI_SUMMARY_FILE           [0m  [0m?=  $(GITHUB_STEP_SUMMARY)                           (markdown file [33mcheck[0m[0m, [33maudit[0m[0m, [33mtest[0m[0m and [33mtest-matrix[0m[0m add their rows to)[0m
+   [32mCI_SUMMARY_FILE           [0m  [0m?=  $(GITHUB_STEP_SUMMARY)                           (markdown file [33mcheck[0m[0m, [33maudit[0m[0m, [33mtest[0m[0m, and [33mtest-matrix[0m[0m add their rows to)[0m
+   [32mCI_JOB_ID                 [0m  [0m?=                                                   (ID of the CI job whose log a failed summary row links, e.g. GitHub's [33mjob.check_run_id[0m[0m)[0m
+   [32mDIST_TARGETS              [0m  [0m?=  $(_DIST_TARGETS)                                 (targets [33mdist[0m[0m runs in order)[0m
    [32mFIXTURE_TARGETS           [0m  [0m?=                                                   (this project's own targets, run by [33mfixtures[0m[0m for its tests)[0m
   [33msetup[0m
    [32mSTARTUP_TARGETS           [0m  [0m?=                                                   (this project's own targets, run by [33mstartup[0m[0m after installs)[0m
@@ -1588,6 +1672,7 @@ Available commands:
    [32mCHANGELOG_URL             [0m  [0m?=                                                   (base URL a commit hash links to)[0m
    [32mCHANGELOG_DIR             [0m  [0m?=  $(CURDIR)/changelog                              (directory the release notes are written to)[0m
    [32mCHANGELOG_TITLE           [0m  [0m?=  \# Changelog                                     (heading a new changelog file starts with)[0m
+   [32mCHANGELOG_INITIAL         [0m  [0m?=  Initial release                                  (text the first release carries instead of its commits, empty to list them)[0m
    [32mCHANGELOG_SKIPPED_COMMITS [0m  [0m?=  chore(hygiene) chore(release)                    ([33mtype(scope)[0m[0m pairs left out of the changelog)[0m
    [32mCHANGELOG_SKIPPED_TYPES   [0m  [0m?=  test style build                                 (commit types left out of the changelog)[0m
    [32mCHANGELOG_GROUPS          [0m  [0m?=  dependencies=📦_Dependencies a11y=♿_Accessibil… (headings per root, as [33m<root>=<heading>[0m[0m pairs, [33m_[0m[0m a space)[0m
@@ -1599,10 +1684,21 @@ Available commands:
    [32mSEMVER_PRERELEASE_STRICT  [0m  [0m?=  (alpha|beta|rc)(\.(0|[1-9][0-9]*))?              (the narrower one npm and Composer share, spelled npm's way)[0m
    [32mSEMVER_BUILD              [0m  [0m?=  [0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*                  (build metadata, which neither registry publishes)[0m
    [32mSEMVER_REGEX              [0m  [0m?=  $(SEMVER_NUMBER)\.$(SEMVER_NUMBER)\.$(SEMVER_NU… (the semver grammar, as a POSIX extended regular expression)[0m
+  [33mimage[0m
+   [32mIMAGE_NAME                [0m  [0m?=                                                   (image [33mimage[0m[0m builds, set in a stage's environment file)[0m
+   [32mIMAGE_TARGET              [0m  [0m?=                                                   (Dockerfile stage [33mimage[0m[0m builds, empty for the last one)[0m
+   [32mIMAGE_DOCKERFILE          [0m  [0m?=                                                   (Dockerfile [33mimage[0m[0m builds from, empty for [33m<IMAGE_NAME>.Dockerfile[0m[0m, [33mDockerfile[0m[0m, or forge's generic one)[0m
+   [32mIMAGE_CONTEXT             [0m  [0m?=                                                   (directory [33mimage[0m[0m builds from, empty for the files Git tracks)[0m
+   [32mIMAGE_REFERENCE           [0m  [0m?=  $(_IMAGE_REFERENCE)                              (reference [33mimage[0m[0m tags the build with)[0m
+   [32mIMAGE_FLAGS               [0m  [0m?=  --load                                           (flags passed to [33mdocker buildx build[0m[0m)[0m
+  [33mdependencies[0m
+   [32mMINIMUM_RELEASE_AGE       [0m  [0m?=  604800                                           (seconds a version must be out before Bun or Composer installs it, empty for no wait)[0m
   [33mhadolint[0m
    [32mHADOLINT_CONFIG           [0m  [0m?=  $(call _config,$(APP_DIR)/$(_CONFIG_DIR)/hadoli… (path to [33mhadolint[0m[0m config)[0m
   [33mactionlint[0m
    [32mACTIONLINT_CONFIG         [0m  [0m?=  $(call _config,$(APP_DIR)/$(_CONFIG_DIR)/action… (path to [33mactionlint[0m[0m config)[0m
+  [33mshellcheck[0m
+   [32mSHELLCHECK_CONFIG         [0m  [0m?=  $(call _config,$(APP_DIR)/$(_CONFIG_DIR)/shellc… (path to [33mshellcheck[0m[0m config)[0m
  [33mapp[0m
   [33mvariables[0m
    [32mBASE_URL                  [0m  [0m?=  https://example.com                              (base URL for the application)[0m
@@ -1644,7 +1740,7 @@ Available commands:
     [0mreturns: string[0m
 
    [32mlog[0m
-    [0mPrints a message behind the [33m<VENDOR>/<PACKAGE>[0m[0m label.[0m
+    [0mPrints a message behind the [33m<VENDOR>/<PACKAGE>[0m[0m label to stderr.[0m
     [0mAnything in backticks renders as inline code, and keeps its backticks where color is off.[0m
     [0mThe message is a [33mprintf[0m[0m format, so a value goes in as an argument rather than being pasted in.[0m
     [0mA literal comma has to be written as [33m$(_COMMA)[0m[0m.[0m
@@ -1710,7 +1806,7 @@ Available commands:
   [32mlocal-make-mk-command      [0m  [0mcommand from .local/make/test.mk auto-include[0m
  [33mbrnshkr[0m
   [33mcommon[0m
-   [32mhelp, h                   [0m  [0mshows this help, narrowed by scope, widened by [33mv[0m[0m to [33mvvv[0m[0m[0m
+   [32mhelp, h                   [0m  [0mshows this help, narrowed by scope, widened by [33mv[0m[0m to [33mvvv[0m[0m, in a pager on a terminal[0m
    [32mfixtures                  [0m  [0mbuilds the fixtures this project's tests read[0m
   [33msetup[0m
    [32mstartup                   [0m  [0minstalls everything and writes missing files[0m
@@ -1722,6 +1818,8 @@ Available commands:
   [33mrelease[0m
    [32mchangelog                 [0m  [0mprints the changelog, or writes it to [33mCHANGELOG_DIR[0m[0m[0m
    [32mpack                      [0m  [0mpacks every stack's package to [33m./.local[0m[0m[0m
+  [33mimage[0m
+   [32mimage                     [0m  [0mbuilds the stage's [33mIMAGE_NAME[0m[0m[0m
  [33mapp[0m
   [33mcommands[0m
    [32mroot-makefile-command     [0m  [0mcommand from root Makefile auto-include[0m
@@ -1729,6 +1827,7 @@ Available commands:
    [32mhidden-command            [0m  [0mshown at verbosity >= 1[0m
    [32mmulti-a/multi-b           [0m  [0mmulti-target command (appears joined with /)[0m
    [32mwrapped-a/wrapped-b       [0m  [0mmulti-target command wrapped over two lines[0m
+   [32mconfigured-command        [0m  [0mcommand whose settings sit above its rule[0m
    [32mno-desc-command           [0m  [0m[0m
   [33mverbose-group[0m
    [32mverbose-command           [0m  [0mshown at verbosity >= 1[0m

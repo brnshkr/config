@@ -21,7 +21,7 @@ use PHPat\Test\Builder\BuildStep;
  * ```php
  * use Brnshkr\Config\PhpStan;
  *
- * PhpStan::configurePhpAtTest(ObserverTest::class, ['root' => 'Acme']);
+ * PhpStan::configurePhpAtTest(ObserverTest::class, ['roots' => ['Acme']]);
  * ```
  */
 final readonly class ObserverTest

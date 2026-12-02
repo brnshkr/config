@@ -14,6 +14,7 @@ use Brnshkr\Config\Str;
 use Brnshkr\Config\Tests\PhpCsFixer\Fixer\FencedCodeFixerTest;
 use Brnshkr\Config\TwigCsFixer;
 use Override;
+use PhpCsFixer\Config\RuleCustomisationPolicyAwareConfigInterface;
 use PhpCsFixer\ConfigInterface;
 use PhpCsFixer\Fixer\ConfigurableFixerInterface;
 use PhpCsFixer\Fixer\FixerInterface;
@@ -208,6 +209,8 @@ final class FencedCodeFixer implements ConfigurableFixerInterface
 
     /**
      * @internal invoked by php-cs-fixer
+     *
+     * @param Tokens<Token> $tokens
      */
     #[Override]
     public function isCandidate(Tokens $tokens): bool
@@ -236,12 +239,18 @@ final class FencedCodeFixer implements ConfigurableFixerInterface
 
     /**
      * @internal invoked by php-cs-fixer
+     *
+     * @param Tokens<Token> $tokens
      */
     #[Override]
     // @phpstan-ignore symplify.preferredClass (Required by php-cs-fixer's FixerInterface)
     public function fix(SplFileInfo $file, Tokens $tokens): void
     {
         $isMarkdown = FileFinder::isMarkdown($file->getFilename());
+
+        $hostFile = $file instanceof FinderSplFileInfo
+            ? $file
+            : new FinderSplFileInfo($file->getPathname(), '', $file->getFilename());
 
         foreach ($tokens->toArray() as $tokenIndex => $token) {
             $isDocComment = $token->isGivenKind(T_DOC_COMMENT);
@@ -252,7 +261,7 @@ final class FencedCodeFixer implements ConfigurableFixerInterface
 
             $tokenContent     = $token->getContent();
             $tokenKind        = $isDocComment ? T_DOC_COMMENT : T_INLINE_HTML;
-            $formattedContent = $this->formatFencedCodes($tokenContent, $tokenKind);
+            $formattedContent = $this->formatFencedCodes($tokenContent, $tokenKind, $hostFile);
 
             if ($formattedContent !== $tokenContent) {
                 $tokens[$tokenIndex] = new Token([$tokenKind, $formattedContent]);
@@ -260,11 +269,11 @@ final class FencedCodeFixer implements ConfigurableFixerInterface
         }
     }
 
-    private function formatFencedCodes(string $content, int $tokenKind): string
+    private function formatFencedCodes(string $content, int $tokenKind, FinderSplFileInfo $hostFile): string
     {
         $formatters = [
-            FencedCode::LANGUAGE_PHP  => $this->formatPhpCode(...),
-            FencedCode::LANGUAGE_TWIG => $this->formatTwigCode(...),
+            FencedCode::LANGUAGE_PHP  => fn (FencedCode $fencedCode): ?string => $this->formatPhpCode($fencedCode, $hostFile),
+            FencedCode::LANGUAGE_TWIG => fn (FencedCode $fencedCode): ?string => $this->formatTwigCode($fencedCode->code),
         ];
 
         $fencedCodes = $tokenKind === T_DOC_COMMENT
@@ -273,7 +282,7 @@ final class FencedCodeFixer implements ConfigurableFixerInterface
 
         foreach (array_reverse($fencedCodes) as $fencedCode) {
             $formatter     = $formatters[$fencedCode->language] ?? null;
-            $formattedCode = $formatter === null ? null : $formatter($fencedCode->code);
+            $formattedCode = $formatter === null ? null : $formatter($fencedCode);
 
             if ($formattedCode !== null && $formattedCode !== $fencedCode->code) {
                 $content = $fencedCode->replaceIn($content, $formattedCode);
@@ -283,23 +292,70 @@ final class FencedCodeFixer implements ConfigurableFixerInterface
         return $content;
     }
 
-    private function formatPhpCode(string $code): ?string
+    private function formatPhpCode(FencedCode $fencedCode, FinderSplFileInfo $hostFile): ?string
     {
-        if (!FencedCode::isParsablePhp($code)) {
+        if (!FencedCode::isParsablePhp($fencedCode->code)) {
             return null;
         }
 
-        $tokens    = Tokens::fromCode(FencedCode::OPENING_TAG . $code);
-        $fenceFile = new FinderSplFileInfo(self::FENCE_FILE_NAME, '', self::FENCE_FILE_NAME);
+        $tokens     = Tokens::fromCode(FencedCode::OPENING_TAG . $fencedCode->code);
+        $fenceFile  = new FinderSplFileInfo(self::FENCE_FILE_NAME, '', self::FENCE_FILE_NAME);
+        $policyFile = self::getPolicyFile($fencedCode, $hostFile);
 
         foreach ($this->getFenceFixers() as $fixer) {
-            if ($fixer->isCandidate($tokens) && $fixer->supports($fenceFile)) {
-                $fixer->fix($fenceFile, $tokens);
+            $fileFixer = $this->getFixerForFile($fixer, $policyFile);
+
+            if ($fileFixer instanceof FixerInterface
+                && $fileFixer->isCandidate($tokens)
+                && $fileFixer->supports($fenceFile)) {
+                $fileFixer->fix($fenceFile, $tokens);
                 $tokens->clearEmptyTokens();
             }
         }
 
         return Str::trim(Str::trimPrefix($tokens->generateCode(), FencedCode::OPENING_TAG), "\n", 'end');
+    }
+
+    private static function getPolicyFile(FencedCode $fencedCode, FinderSplFileInfo $hostFile): FinderSplFileInfo
+    {
+        if ($fencedCode->filePath === null && !FileFinder::isMarkdown($hostFile->getFilename())) {
+            return $hostFile;
+        }
+
+        $hostPath = $hostFile->getRelativePathname();
+        $filePath = $fencedCode->filePath ?? self::getDirectoryPrefix($hostPath) . self::FENCE_FILE_NAME;
+
+        return new FinderSplFileInfo(
+            Str::trimSuffix($hostFile->getPathname(), $hostPath) . $filePath,
+            Str::trimSuffix(self::getDirectoryPrefix($filePath), '/'),
+            $filePath,
+        );
+    }
+
+    private static function getDirectoryPrefix(string $path): string
+    {
+        return Str::contains($path, '/') ? Str::beforeLast($path, '/') . '/' : '';
+    }
+
+    private function getFixerForFile(FixerInterface $fenceFixer, FinderSplFileInfo $policyFile): ?FixerInterface
+    {
+        $policy = $this->phpCsFixerConfig instanceof RuleCustomisationPolicyAwareConfigInterface
+            ? $this->phpCsFixerConfig->getRuleCustomisationPolicy()
+            : null;
+
+        $customizer = $policy?->getRuleCustomisers()[$fenceFixer->getName()] ?? null;
+
+        if ($customizer === null) {
+            return $fenceFixer;
+        }
+
+        $fixer = $customizer($policyFile);
+
+        if ($fixer === true) {
+            return $fenceFixer;
+        }
+
+        return $fixer === false ? null : $fixer;
     }
 
     private function formatTwigCode(string $code): ?string

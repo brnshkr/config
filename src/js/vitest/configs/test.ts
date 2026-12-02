@@ -3,19 +3,26 @@
  */
 
 import { getEnvironmentValue } from '#shared/utils/environment.ts';
-import { GLOB_IGNORES, GLOB_TEST_FILES } from '#shared/utils/globs.ts';
+import { GLOB_IGNORES, GLOB_JS_TS, GLOB_TEST_FILES } from '#shared/utils/globs.ts';
 import { packageOrganization } from '#shared/utils/package-json.ts';
+import { createSkippedTestsReporter } from '#vitest/utils/reporter.ts';
 
 import type { Config } from '#vitest/types/config.ts';
 
 const NARROWED_IGNORES = new Map([
-  ['**/dist/**', [
-    'dist/**',
-  ]],
-  ['**/node_modules/**', [
-    `**/node_modules/!(@${packageOrganization})/**`,
-    `**/node_modules/@${packageOrganization}/*/!(dist)/**`,
-  ]],
+  [
+    '**/dist/**',
+    [
+      'dist/**',
+    ],
+  ],
+  [
+    '**/node_modules/**',
+    [
+      `**/node_modules/!(@${packageOrganization})/**`,
+      `**/node_modules/@${packageOrganization}/*/!(dist)/**`,
+    ],
+  ],
 ]);
 
 export const test = (): Config[] => [
@@ -26,10 +33,22 @@ export const test = (): Config[] => [
     test: {
       include: GLOB_TEST_FILES,
       exclude: GLOB_IGNORES.flatMap((glob) => NARROWED_IGNORES.get(glob) ?? glob),
-      ...getEnvironmentValue('GITHUB_ACTIONS') === 'true'
-        ? {
-          reporters: [
-            'default',
+      coverage: {
+        include: [
+          `src/${GLOB_JS_TS}`,
+        ],
+      },
+      sequence: {
+        shuffle: true,
+      },
+      expect: {
+        requireAssertions: true,
+      },
+      reporters: [
+        'default',
+        createSkippedTestsReporter(),
+        ...(getEnvironmentValue('GITHUB_ACTIONS') === 'true'
+          ? [
             [
               'github-actions',
               {
@@ -37,10 +56,10 @@ export const test = (): Config[] => [
                   enabled: false,
                 },
               },
-            ],
-          ],
-        }
-        : {},
+            ] satisfies [string, Record<string, unknown>],
+          ]
+          : []),
+      ],
     },
   },
 ];

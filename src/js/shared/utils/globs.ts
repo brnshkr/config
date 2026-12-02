@@ -40,10 +40,10 @@ export const GLOB_BENCHMARK_FILES = <const>[
 ] satisfies string[];
 
 export const GLOB_IGNORES = <const>[
+  '**/.agents/skills/**',
   getDirectoryGlob(getCacheDirectory()),
   '**/.changeset/**',
-  '**/.git/objects/**',
-  '**/.git/subtree-cache/**',
+  '**/.git/**',
   '**/.hg/store/**',
   '**/.history/**',
   '**/.idea/**',

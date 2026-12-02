@@ -39,6 +39,7 @@ export const style = (): Config[] => {
             'Rector',
             'Stylelint',
             'Symfony',
+            'Tailwind',
             'Tempest',
             'Twig',
             'Xdebug',

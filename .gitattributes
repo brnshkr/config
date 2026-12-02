@@ -38,10 +38,21 @@
 /conf/Makefile                         -export-ignore
 /conf/Makefile.dist                    -export-ignore
 /conf/actionlint.dist.yaml             -export-ignore
+/conf/ai                               -export-ignore -export-subst
+/conf/ai/conventions                   -export-ignore
+/conf/ai/conventions/**                -export-ignore
+/conf/ai/make.md                       -export-ignore
+/conf/ai/mate                          -export-ignore -export-subst
+/conf/ai/mate/INSTRUCTIONS.md          -export-ignore
+/conf/ai/mate/config.php               -export-ignore
+/conf/ai/mate/skills                   -export-ignore
+/conf/ai/mate/skills/**                -export-ignore
+/conf/claude-settings.dist.json        -export-ignore
 /conf/editorconfig.dist                -export-ignore
 /conf/gitattributes.dist               -export-ignore
 /conf/hadolint.dist.yaml               -export-ignore
-/conf/launch.dist.json                 -export-ignore
+/conf/launch.dist.jsonc                -export-ignore
+/conf/launch.php.dist.jsonc            -export-ignore
 /conf/php-cs-fixer.dist.php            -export-ignore
 /conf/phpstan                          -export-ignore
 /conf/phpstan.dist.php                 -export-ignore
@@ -49,6 +60,7 @@
 /conf/phpunit.dist.xml                 -export-ignore
 /conf/rector.dist.php                  -export-ignore
 /conf/semgrep.dist.yaml                -export-ignore
+/conf/shellcheckrc.dist                -export-ignore
 /conf/spelling                         -export-ignore
 /conf/spelling/**                      -export-ignore
 /conf/twig-cs-fixer.dist.php           -export-ignore

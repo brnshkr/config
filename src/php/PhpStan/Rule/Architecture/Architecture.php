@@ -64,6 +64,7 @@ use Brnshkr\Config\PhpStan\Rule\Architecture\Symfony\RepositoryTest;
 use Brnshkr\Config\PhpStan\Rule\Architecture\Symfony\RoleFoldersExhaustiveTest as SymfonyRoleFoldersExhaustiveTest;
 use Brnshkr\Config\PhpStan\Rule\Architecture\Symfony\ServiceTest;
 use Brnshkr\Config\PhpStan\Rule\Architecture\Symfony\SubscriberTest;
+use Brnshkr\Config\PhpStan\Rule\Architecture\Symfony\TwigComponentTest;
 use Brnshkr\Config\PhpStan\Rule\Architecture\Symfony\TwigExtensionTest;
 use Brnshkr\Config\PhpStan\Rule\Architecture\Symfony\VoterTest;
 use Brnshkr\Config\PhpStan\Rule\Architecture\Tempest\ConsoleNoHttpTest;
@@ -105,7 +106,8 @@ final class Architecture
 {
     use ArchitectureRuleTrait;
 
-    private const string DEFAULT_ROOT = 'App';
+    private const string DEFAULT_ROOT              = 'App';
+    private const string LARAVEL_EXCEPTION_SEGMENT = 'Exceptions';
 
     private function __construct() {}
 
@@ -137,40 +139,7 @@ final class Architecture
         ?array $developmentPackages = null,
         array $except = [],
     ): array {
-        $composerJson           = ComposerJson::forProjectUsingThisLibrary();
-        $root                   = self::resolveRoot($root);
-        $developmentNamespaces  = self::normalizeNamespaces($developmentNamespaces ?? $composerJson->getDevelopmentNamespaces());
-        $developmentPackages    = self::normalizeNamespaces($developmentPackages ?? $composerJson->getDevelopmentOnlyPackageNamespaces());
-        $hostProvidedNamespaces = $composerJson->getHostProvidedNamespaces();
-
-        $forbiddenNamespaces = array_values(array_diff(
-            $developmentPackages,
-            self::normalizeNamespaces([...$hostProvidedNamespaces, ...$except]),
-        ));
-
-        $services = [
-            PhpStan::configurePhpAtTest(ExceptionPlacementTest::class, [
-                'root'               => $root,
-                'excludedNamespaces' => $developmentNamespaces,
-            ]),
-        ];
-
-        if ($developmentNamespaces !== []) {
-            $services[] = PhpStan::configurePhpAtTest(NoTestDependencyTest::class, [
-                'root'                  => $root,
-                'developmentNamespaces' => $developmentNamespaces,
-            ]);
-        }
-
-        if ($forbiddenNamespaces !== []) {
-            $services[] = PhpStan::configurePhpAtTest(NoDevelopmentDependencyTest::class, [
-                'root'                => $root,
-                'forbiddenNamespaces' => $forbiddenNamespaces,
-                'excludedNamespaces'  => $developmentNamespaces,
-            ]);
-        }
-
-        return $services;
+        return self::buildBaseline($root, $developmentNamespaces, $developmentPackages, $except);
     }
 
     /**
@@ -519,7 +488,8 @@ final class Architecture
      * Build Symfony architecture rules.
      *
      * Creates framework-specific architecture tests for Symfony applications.
-     * Optionally supports modular Symfony structures by applying rules per module root.
+     * Each role folder is matched at any depth below the root, so a flat layout and feature modules
+     * (`<root>\User\Controller`) both pass. Named modules also have every top-level folder checked against the roles.
      *
      * Generated rules validate conventions for:
      *   - Controllers
@@ -537,8 +507,9 @@ final class Architecture
      *   - Dependency injection
      *
      * @param ?non-empty-string $root - root namespace, or null to read it from `autoload`
-     * @param list<non-empty-string> $modules - optional module names
+     * @param list<non-empty-string> $modules - optional module names, each checked for unknown top-level folders
      * @param list<non-empty-string> $except - namespaces the runtime host provides, exempt from the development-dependency rule
+     * @param bool $areServicesHttpAgnostic - whether services must not depend on `Symfony\Component\HttpFoundation`
      *
      * @return non-empty-list<PhpAtService> configured Symfony architecture rule services
      *
@@ -550,24 +521,30 @@ final class Architecture
      * ```php
      * $symfonyDefault = Architecture::symfony(root: 'Acme');
      * $symfonyModular = Architecture::symfony(root: 'Acme', modules: ['User', 'Email']);
+     * $symfonyStrict  = Architecture::symfony(root: 'Acme', areServicesHttpAgnostic: true);
      * ```
      */
-    public static function symfony(?string $root = null, array $modules = [], array $except = []): array
-    {
+    public static function symfony(
+        ?string $root = null,
+        array $modules = [],
+        array $except = [],
+        bool $areServicesHttpAgnostic = false,
+    ): array {
         $root    = self::resolveRoot($root);
         $modules = self::normalizeModuleNames($modules);
 
         self::assertNonEmptyModuleNames($modules);
         self::assertUniqueModuleNames($modules);
 
-        return [...self::baseline($root, except: $except), ...self::buildPresetServices(
-            $root,
-            $modules,
-            self::symfonyApplicationBase(...),
-            static fn (array $moduleRoots): array => [
-                PhpStan::configurePhpAtTest(SymfonyRoleFoldersExhaustiveTest::class, ['roots' => $moduleRoots]),
-            ],
-        )];
+        $moduleRoots = array_map(static fn (string $module): string => self::getModuleRoot($root, $module), $modules);
+
+        return [
+            ...self::baseline($root, except: $except),
+            ...self::symfonyApplicationBase([$root], $areServicesHttpAgnostic),
+            ...$moduleRoots === []
+                ? []
+                : [PhpStan::configurePhpAtTest(SymfonyRoleFoldersExhaustiveTest::class, ['roots' => $moduleRoots])],
+        ];
     }
 
     /**
@@ -579,6 +556,7 @@ final class Architecture
      * @param ?non-empty-string $root - root namespace, or null to read it from `autoload`
      * @param non-empty-string $application - namespace of the installing application
      * @param list<non-empty-string> $except - further namespaces the runtime host provides
+     * @param bool $areServicesHttpAgnostic - whether services must not depend on `Symfony\Component\HttpFoundation`
      *
      * @return non-empty-list<PhpAtService> configured architecture rule services
      *
@@ -594,12 +572,13 @@ final class Architecture
         ?string $root = null,
         string $application = self::DEFAULT_ROOT,
         array $except = [],
+        bool $areServicesHttpAgnostic = false,
     ): array {
         $root = self::resolveRoot($root);
 
         return [
             ...self::packageBase($root, $application, $except),
-            ...self::symfonyBase([$root]),
+            ...self::symfonyBase([$root], $areServicesHttpAgnostic),
         ];
     }
 
@@ -628,7 +607,7 @@ final class Architecture
         $root = self::resolveRoot($root);
 
         return [
-            ...self::packageBase($root, $application, $except),
+            ...self::packageBase($root, $application, $except, self::LARAVEL_EXCEPTION_SEGMENT),
             ...self::laravelBase([$root]),
         ];
     }
@@ -774,7 +753,7 @@ final class Architecture
         self::assertNonEmptyModuleNames($modules);
         self::assertUniqueModuleNames($modules);
 
-        return [...self::baseline($root, except: $except), ...self::buildPresetServices(
+        return [...self::buildBaseline($root, except: $except, exceptionSegment: self::LARAVEL_EXCEPTION_SEGMENT), ...self::buildPresetServices(
             $root,
             $modules,
             self::laravelBase(...),
@@ -841,14 +820,72 @@ final class Architecture
     }
 
     /**
+     * @param ?non-empty-string $root
+     * @param ?list<non-empty-string> $developmentNamespaces
+     * @param ?list<non-empty-string> $developmentPackages
+     * @param list<non-empty-string> $except
+     * @param ?non-empty-string $exceptionSegment
+     *
+     * @return non-empty-list<PhpAtService>
+     *
+     * @throws InvalidArgumentException
+     * @throws RuntimeException
+     */
+    private static function buildBaseline(
+        ?string $root = null,
+        ?array $developmentNamespaces = null,
+        ?array $developmentPackages = null,
+        array $except = [],
+        ?string $exceptionSegment = null,
+    ): array {
+        $composerJson           = ComposerJson::forProjectUsingThisLibrary();
+        $root                   = self::resolveRoot($root);
+        $developmentNamespaces  = self::normalizeNamespaces($developmentNamespaces ?? $composerJson->getDevelopmentNamespaces());
+        $developmentPackages    = self::normalizeNamespaces($developmentPackages ?? $composerJson->getDevelopmentOnlyPackageNamespaces());
+        $hostProvidedNamespaces = $composerJson->getHostProvidedNamespaces();
+
+        $forbiddenNamespaces = array_values(array_diff(
+            $developmentPackages,
+            self::normalizeNamespaces([...$hostProvidedNamespaces, ...$except]),
+        ));
+
+        $services = [
+            PhpStan::configurePhpAtTest(ExceptionPlacementTest::class, [
+                'root'               => $root,
+                'excludedNamespaces' => $developmentNamespaces,
+                ...$exceptionSegment === null
+                    ? []
+                    : ['segment' => $exceptionSegment],
+            ]),
+        ];
+
+        if ($developmentNamespaces !== []) {
+            $services[] = PhpStan::configurePhpAtTest(NoTestDependencyTest::class, [
+                'root'                  => $root,
+                'developmentNamespaces' => $developmentNamespaces,
+            ]);
+        }
+
+        if ($forbiddenNamespaces !== []) {
+            $services[] = PhpStan::configurePhpAtTest(NoDevelopmentDependencyTest::class, [
+                'root'                => $root,
+                'forbiddenNamespaces' => $forbiddenNamespaces,
+                'excludedNamespaces'  => $developmentNamespaces,
+            ]);
+        }
+
+        return $services;
+    }
+
+    /**
      * @param non-empty-list<non-empty-string> $roots
      *
      * @return non-empty-list<PhpAtService>
      */
-    private static function symfonyApplicationBase(array $roots): array
+    private static function symfonyApplicationBase(array $roots, bool $areServicesHttpAgnostic): array
     {
         return [
-            ...self::symfonyBase($roots),
+            ...self::symfonyBase($roots, $areServicesHttpAgnostic),
             PhpStan::configurePhpAtTest(DataFixtureTest::class, ['roots' => $roots]),
         ];
     }
@@ -858,7 +895,7 @@ final class Architecture
      *
      * @return non-empty-list<PhpAtService>
      */
-    private static function symfonyBase(array $roots): array
+    private static function symfonyBase(array $roots, bool $areServicesHttpAgnostic): array
     {
         return [
             PhpStan::configurePhpAtTest(SymfonyControllerTest::class, ['roots' => $roots]),
@@ -868,10 +905,14 @@ final class Architecture
             PhpStan::configurePhpAtTest(FormTypeTest::class, ['roots' => $roots]),
             PhpStan::configurePhpAtTest(SubscriberTest::class, ['roots' => $roots]),
             PhpStan::configurePhpAtTest(TwigExtensionTest::class, ['roots' => $roots]),
+            PhpStan::configurePhpAtTest(TwigComponentTest::class, ['roots' => $roots]),
             PhpStan::configurePhpAtTest(MessageHandlerTest::class, ['roots' => $roots]),
             PhpStan::configurePhpAtTest(MessageTest::class, ['roots' => $roots]),
             PhpStan::configurePhpAtTest(EntityNoHttpFoundationTest::class, ['roots' => $roots]),
-            PhpStan::configurePhpAtTest(ServiceTest::class, ['roots' => $roots]),
+            PhpStan::configurePhpAtTest(ServiceTest::class, [
+                'roots'                   => $roots,
+                'areServicesHttpAgnostic' => $areServicesHttpAgnostic,
+            ]),
             PhpStan::configurePhpAtTest(EventListenerTest::class, ['roots' => $roots]),
             PhpStan::configurePhpAtTest(AuthenticatorTest::class, ['roots' => $roots]),
             PhpStan::configurePhpAtTest(NormalizerTest::class, ['roots' => $roots]),
@@ -1009,16 +1050,17 @@ final class Architecture
      * @param non-empty-string $root
      * @param non-empty-string $application
      * @param list<non-empty-string> $except
+     * @param ?non-empty-string $exceptionSegment
      *
      * @return non-empty-list<PhpAtService>
      *
      * @throws InvalidArgumentException
      * @throws RuntimeException
      */
-    private static function packageBase(string $root, string $application, array $except): array
+    private static function packageBase(string $root, string $application, array $except, ?string $exceptionSegment = null): array
     {
         return [
-            ...self::baseline($root, except: $except),
+            ...self::buildBaseline($root, except: $except, exceptionSegment: $exceptionSegment),
             PhpStan::configurePhpAtTest(NoApplicationDependencyTest::class, [
                 'root'        => $root,
                 'application' => self::normalizeNonEmptyNamespace($application, 'application'),

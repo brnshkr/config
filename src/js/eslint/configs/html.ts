@@ -16,11 +16,22 @@ import {
 } from '#eslint/utils/globs.ts';
 
 import { MODULES, resolvePackages } from '#eslint/utils/module.ts';
+import { rewriteRuleReports } from '#eslint/utils/rule/reports.ts';
 import { INDENT, MAX_EMPTY_LINES, MAX_LEN } from '#shared/utils/constants.ts';
 import { GLOB_BLADE, GLOB_HTML_PHP, GLOB_PHTML } from '#shared/utils/globs.ts';
-import { objectEntries, objectFromEntries, readOwnValue } from '#shared/utils/object.ts';
 
+import {
+  objectEntries,
+  objectFromEntries,
+  readOwnValue,
+  writeOwnValue,
+} from '#shared/utils/object.ts';
+
+import type { Rule } from 'eslint';
+import type { RuleDefinition } from '#eslint/configs/builtin/index.ts';
 import type { Config } from '#eslint/types/config.ts';
+import type { ReportRewrite } from '#eslint/utils/rule/reports.ts';
+import type { Maybe } from '#shared/types/core.ts';
 
 const TEMPLATE_ENGINES = <const>{
   blade: {
@@ -313,10 +324,12 @@ const convertToSnakeCase = (name: string): string => name
 const AUTOCOMPLETE_FIELD_NAMES = objectFromEntries(objectEntries(AUTOCOMPLETE_FIELD_NAMES_BY_TOKEN)
   .map(([token, fieldNames]) => [
     token,
-    [...new Set(fieldNames.flatMap((fieldName) => [
-      fieldName,
-      convertToSnakeCase(fieldName),
-    ]))],
+    [
+      ...new Set(fieldNames.flatMap((fieldName) => [
+        fieldName,
+        convertToSnakeCase(fieldName),
+      ])),
+    ],
   ]));
 
 const AUTOCOMPLETE_FIELD_TAGS = <const>[
@@ -573,7 +586,10 @@ export const RESTRICTED_TAGS = {
 const ATTRIBUTE_PRIORITY = [
   ...ATTRIBUTE_ORDER,
   {
-    pattern: `^(?!${[...TRAILING_ATTRIBUTES.map((attribute) => `${attribute}$`), ...ATTRIBUTE_GROUP_PREFIXES].join('|')})`,
+    pattern: `^(?!${[
+      ...TRAILING_ATTRIBUTES.map((attribute) => `${attribute}$`),
+      ...ATTRIBUTE_GROUP_PREFIXES,
+    ].join('|')})`,
     order: <const>'alphabetically',
   },
   ...TRAILING_ATTRIBUTES,
@@ -596,6 +612,360 @@ const HTML_EXTENSIONS = <const>[
   '.twig',
 ] satisfies string[];
 
+interface HtmlTemplatePart {
+  type?: string;
+  range: [number, number];
+  loc: unknown;
+}
+
+interface HtmlNode {
+  type?: string;
+  name?: string;
+  parent?: HtmlNode;
+  attributes?: {
+    key?: {
+      parts?: HtmlTemplatePart[];
+    };
+  }[];
+}
+
+interface HtmlToken {
+  value: string;
+  range: [number, number];
+}
+
+interface HtmlTag {
+  openStart: HtmlToken;
+  openEnd: HtmlToken;
+  attributes: {
+    range: [number, number];
+  }[];
+}
+
+type RenderedAttributes = 'any'
+  | 'unknown'
+  | ReadonlyMap<string, Maybe<string>>;
+
+const ATTRIBUTE_PRESENCE_RULES = <const>[
+  'require-attrs',
+  'require-button-type',
+  'require-content',
+  'require-explicit-size',
+  'require-img-alt',
+  'require-input-label',
+  'require-lang',
+];
+
+const CLOSING_BRACKETS = new Map([
+  ['(', ')'],
+  ['[', ']'],
+  ['{', '}'],
+]);
+
+const createObjectEntryPattern = (): RegExp => /^\s*(?:'(?<singleQuotedKey>[^']*)'|"(?<doubleQuotedKey>[^"]*)"|(?<bareKey>[\w\-]+))\s*:\s*(?:(?:'(?<singleQuotedValue>[^']*)'|"(?<doubleQuotedValue>[^"]*)")(?=\s*$))?/v;
+
+const findTag = (node: Maybe<HtmlNode>): Maybe<HtmlNode> => ((node === undefined || node.type === 'Tag')
+  ? node
+  : findTag(node.parent));
+
+const findReportedTag = (descriptor: Rule.ReportDescriptor, context: Rule.RuleContext): Maybe<HtmlNode> => {
+  if ('node' in descriptor) {
+    return findTag(descriptor.node);
+  }
+
+  const index = context.sourceCode.getIndexFromLoc('start' in descriptor.loc
+    ? descriptor.loc.start
+    : descriptor.loc);
+
+  // eslint-disable-next-line ts/no-unsafe-type-assertion -- Nodes come from html-eslint's parser here
+  return findTag(<Maybe<HtmlNode>><unknown>context.sourceCode.getNodeByRangeIndex(index) ?? undefined);
+};
+
+const findTemplateParts = (tag: Maybe<HtmlNode>): HtmlTemplatePart[] => tag
+  ?.attributes
+  ?.flatMap((attribute) => attribute.key?.parts?.filter((part) => part.type === 'Template') ?? []) ?? [];
+
+const findTopLevelIndexes = (
+  text: string,
+  start: number,
+  isWanted: (character: string, depth: number) => boolean,
+): number[] => {
+  const closingBrackets: string[] = [];
+  const indexes: number[] = [];
+  let quote: Maybe<string>;
+
+  for (let index = start; index < text.length; index += 1) {
+    const character = text.charAt(index);
+
+    if (quote !== undefined) {
+      if (character === '\\') {
+        index += 1;
+      } else if (character === quote) {
+        quote = undefined;
+      }
+
+      continue;
+    }
+
+    if (character === closingBrackets.at(-1)) {
+      closingBrackets.pop();
+    }
+
+    if (isWanted(character, closingBrackets.length)) {
+      indexes.push(index);
+    }
+
+    const closingBracket = CLOSING_BRACKETS.get(character);
+
+    if (character === '\'' || character === '"') {
+      quote = character;
+    } else if (closingBracket !== undefined) {
+      closingBrackets.push(closingBracket);
+    }
+  }
+
+  return indexes;
+};
+
+const readBracketContent = (text: string, openingIndex: number): Maybe<string> => {
+  const closingBracket = CLOSING_BRACKETS.get(text.charAt(openingIndex));
+
+  const [closingIndex] = findTopLevelIndexes(
+    text,
+    openingIndex,
+    (character, depth) => depth === 0 && character === closingBracket,
+  );
+
+  return (closingIndex === undefined || closingIndex === openingIndex)
+    ? undefined
+    : text.slice(openingIndex + 1, closingIndex);
+};
+
+const splitTopLevel = (text: string): string[] => {
+  const commaIndexes = findTopLevelIndexes(text, 0, (character, depth) => depth === 0 && character === ',');
+
+  return [-1, ...commaIndexes].map((commaIndex, position) => text.slice(commaIndex + 1, commaIndexes.at(position)));
+};
+
+const readCallObject = (argument: string): Maybe<string> => {
+  const mergePrefix = /^\s*[\w.]+\s*\|\s*merge\(/v.exec(argument)?.[0];
+
+  if (mergePrefix !== undefined) {
+    const mergeArgument = readBracketContent(argument, mergePrefix.length - 1);
+
+    return mergeArgument === undefined
+      ? undefined
+      : readCallObject(mergeArgument);
+  }
+
+  const objectPrefix = /^\s*\{/v.exec(argument)?.[0];
+
+  return objectPrefix === undefined
+    ? undefined
+    : readBracketContent(argument, objectPrefix.length - 1);
+};
+
+const readRenderedAttributes = (template: string): RenderedAttributes => {
+  if (/^\{\{[\-~]?\s*attributes\s*[\-~]?\}\}$/v.test(template)) {
+    return 'any';
+  }
+
+  const callObjects = template
+    .matchAll(/\b(?:attrs|attributes\.defaults)\(/gv)
+    .flatMap((call) => {
+      const argument = readBracketContent(template, (call.index + call[0].length) - 1);
+
+      const callObject = argument === undefined
+        ? undefined
+        : readCallObject(argument);
+
+      return callObject === undefined
+        ? []
+        : [callObject];
+    })
+    .toArray();
+
+  if (callObjects.length === 0) {
+    return 'unknown';
+  }
+
+  return new Map(callObjects.flatMap((callObject) => splitTopLevel(callObject).flatMap((entry) => {
+    const groups = createObjectEntryPattern().exec(entry)?.groups;
+
+    if (groups === undefined) {
+      return [];
+    }
+
+    const {
+      singleQuotedKey,
+      doubleQuotedKey,
+      bareKey = '',
+      singleQuotedValue,
+      doubleQuotedValue,
+    } = groups;
+
+    return [
+      <const>[
+        singleQuotedKey ?? doubleQuotedKey ?? bareKey,
+        singleQuotedValue ?? doubleQuotedValue,
+      ],
+    ];
+  })));
+};
+
+const addTemplateAttributes = (node: Rule.Node, text: string): Rule.Node => {
+  // eslint-disable-next-line ts/no-unsafe-type-assertion -- Nodes come from html-eslint's parser here
+  const tag = <HtmlNode><unknown>node;
+
+  const templateAttributes = findTemplateParts(tag.type === 'Tag'
+    ? tag
+    : undefined).flatMap((part) => {
+    const template = text.slice(...part.range);
+    const renderedAttributes = readRenderedAttributes(template);
+
+    return typeof renderedAttributes === 'string'
+      ? []
+      : renderedAttributes
+        .entries()
+        .map(([name, literalValue]) => ({
+          type: 'Attribute',
+          key: {
+            type: 'AttributeKey',
+            value: name,
+            parts: <HtmlTemplatePart[]>[],
+            range: part.range,
+            loc: part.loc,
+          },
+          value: {
+            type: 'AttributeValue',
+            value: literalValue ?? template,
+            parts: literalValue === undefined
+              ? [part]
+              : <HtmlTemplatePart[]>[],
+            range: part.range,
+            loc: part.loc,
+          },
+          range: part.range,
+          loc: part.loc,
+        }))
+        .toArray();
+  });
+
+  return templateAttributes.length === 0
+    ? node
+    // eslint-disable-next-line ts/no-unsafe-type-assertion -- The original node stays the prototype
+    : <Rule.Node>Object.create(node, {
+      attributes: {
+        value: [
+          ...(tag.attributes ?? []),
+          ...templateAttributes,
+        ],
+      },
+    });
+};
+
+const withTemplateAttributes = (rule: RuleDefinition): RuleDefinition => ({
+  ...rule,
+  create: (context: Rule.RuleContext): Rule.RuleListener => objectFromEntries(objectEntries(rule.create(context))
+    .map(([selector, visit]) => <const>[
+      selector,
+      (node: Rule.Node): void => {
+        type NodeVisitor = (node: Rule.Node) => void;
+
+        // eslint-disable-next-line ts/no-unsafe-type-assertion -- Listeners only receive matched nodes
+        (<NodeVisitor>visit)(addTemplateAttributes(node, context.sourceCode.text));
+      },
+    ])),
+});
+
+const skipUnresolvedTemplates: ReportRewrite = (descriptor, context) => {
+  const renderedAttributes = new Set(findTemplateParts(findReportedTag(descriptor, context))
+    .map((part) => readRenderedAttributes(context.sourceCode.text.slice(...part.range))));
+
+  if (renderedAttributes.has('any') || !renderedAttributes.has('unknown')) {
+    return renderedAttributes.has('any')
+      ? undefined
+      : descriptor;
+  }
+
+  return {
+    ...descriptor,
+    fix: undefined,
+  };
+};
+
+const skipSelectTag: ReportRewrite = (descriptor, context) => (findReportedTag(descriptor, context)?.name === 'select'
+  ? undefined
+  : descriptor);
+
+const isDoctypeValue = (node: Maybe<HtmlNode>): boolean => node?.type === 'DoctypeAttributeValue';
+
+const skipDoctypeValues: ReportRewrite = (descriptor) => (('node' in descriptor && isDoctypeValue(descriptor.node))
+  ? undefined
+  : descriptor);
+
+const indentAttributes: ReportRewrite = (descriptor, context) => {
+  // eslint-disable-next-line ts/no-unsafe-type-assertion -- Wrapped rules only report on tags
+  const tag = <Maybe<HtmlTag>><unknown>findReportedTag(descriptor, context);
+
+  if (tag === undefined) {
+    return descriptor;
+  }
+
+  const { text } = context.sourceCode;
+  const options: unknown = context.options.at(0);
+  const [tagStart] = tag.openStart.range;
+  const linePrefix = text.slice(text.lastIndexOf('\n', tagStart - 1) + 1, tagStart);
+  const tagIndentation = linePrefix.slice(0, linePrefix.length - linePrefix.trimStart().length);
+  const attributeIndentation = `${tagIndentation}${' '.repeat(INDENT)}`;
+  const isClosingOnSameLine = options instanceof Object && 'closeStyle' in options && options.closeStyle === 'sameline';
+
+  const openingTag = [
+    tag.openStart.value,
+    ...tag.attributes.map((attribute) => `\n${attributeIndentation}${text.slice(...attribute.range)}`),
+    isClosingOnSameLine
+      ? (tag.openEnd.value === '/>'
+        ? ' '
+        : '')
+      : `\n${tagIndentation}`,
+    tag.openEnd.value,
+  ].join('');
+
+  return {
+    ...descriptor,
+    fix: (fixer) => fixer.replaceTextRange([tagStart, tag.openEnd.range[1]], openingTag),
+  };
+};
+
+const patchAttributePresenceRule = (rule: RuleDefinition): RuleDefinition => rewriteRuleReports(
+  withTemplateAttributes(rule),
+  skipUnresolvedTemplates,
+);
+
+const RULE_PATCHES = <const>{
+  ...objectFromEntries(ATTRIBUTE_PRESENCE_RULES.map((ruleName) => <const>[ruleName, patchAttributePresenceRule])),
+  'attrs-newline': (rule) => rewriteRuleReports(rule, indentAttributes),
+  'no-restricted-attr-values': (rule) => rewriteRuleReports(rule, skipSelectTag),
+  lowercase: (rule) => rewriteRuleReports(rule, skipDoctypeValues),
+} satisfies Record<string, (rule: RuleDefinition) => RuleDefinition>;
+
+const PATCHED_RULES = new WeakSet<object>();
+
+const patchPluginRules = (rules: Record<string, RuleDefinition>): void => {
+  for (const [ruleName, patch] of objectEntries(RULE_PATCHES)) {
+    const rule = readOwnValue(rules, ruleName);
+
+    if (rule === undefined || PATCHED_RULES.has(rule)) {
+      continue;
+    }
+
+    const patchedRule = patch(rule);
+
+    PATCHED_RULES.add(patchedRule);
+    writeOwnValue(rules, ruleName, patchedRule);
+  }
+};
+
 export const html = async (): Promise<Config[]> => {
   const {
     requiredAll: [pluginHtml],
@@ -607,6 +977,8 @@ export const html = async (): Promise<Config[]> => {
   }
 
   const { languageOptions } = pluginHtml.configs['flat/recommended'];
+
+  patchPluginRules(pluginHtml.rules);
 
   return [
     {
@@ -647,50 +1019,71 @@ export const html = async (): Promise<Config[]> => {
       ],
       rules: {
         ...pluginHtml.configs.recommended.rules,
-        'html/attrs-newline': ['error', {
-          ifAttrsMoreThan: 3,
-          inline: ['$inline'],
-          maxLen: MAX_LEN,
-          skip: PREFORMATTED_TAGS,
-        }],
+        'html/attrs-newline': [
+          'error',
+          {
+            ifAttrsMoreThan: 3,
+            inline: ['$inline'],
+            maxLen: MAX_LEN,
+            skip: PREFORMATTED_TAGS,
+          },
+        ],
         'html/class-spacing': 'error',
         'html/css-no-empty-blocks': 'error',
-        'html/element-newline': ['error', {
-          inline: ['$inline'],
-          skip: PREFORMATTED_TAGS,
-        }],
+        'html/element-newline': [
+          'error',
+          {
+            inline: ['$inline'],
+            skip: PREFORMATTED_TAGS,
+          },
+        ],
         'html/head-order': 'error',
         'html/id-naming-convention': ['error', 'regex', ID_NAMING_PATTERN],
         'html/indent': ['error', INDENT],
         'html/lowercase': 'error',
-        'html/max-element-depth': ['error', {
-          max: 24,
-        }],
+        'html/max-element-depth': [
+          'error',
+          {
+            max: 24,
+          },
+        ],
         'html/no-abstract-roles': 'error',
         'html/no-accesskey-attrs': 'error',
         'html/no-aria-hidden-body': 'error',
         'html/no-aria-hidden-on-focusable': 'error',
         'html/no-duplicate-class': 'error',
         'html/no-empty-headings': 'error',
-        'html/no-extra-spacing-tags': ['error', {
-          disallowInAssignment: true,
-          disallowMissing: true,
-          disallowTabs: true,
-        }],
-        'html/no-extra-spacing-text': ['error', {
-          skip: PREFORMATTED_TAGS,
-        }],
+        'html/no-extra-spacing-tags': [
+          'error',
+          {
+            disallowInAssignment: true,
+            disallowMissing: true,
+            disallowTabs: true,
+          },
+        ],
+        'html/no-extra-spacing-text': [
+          'error',
+          {
+            skip: PREFORMATTED_TAGS,
+          },
+        ],
         'html/no-heading-inside-button': 'error',
         'html/no-ineffective-attrs': 'error',
-        'html/no-inline-styles': ['error', {
-          allowExpressions: true,
-        }],
+        'html/no-inline-styles': [
+          'error',
+          {
+            allowExpressions: true,
+          },
+        ],
         'html/no-invalid-attr-value': 'error',
         'html/no-invalid-entity': 'error',
         'html/no-invalid-role': 'error',
-        'html/no-multiple-empty-lines': ['error', {
-          max: MAX_EMPTY_LINES,
-        }],
+        'html/no-multiple-empty-lines': [
+          'error',
+          {
+            max: MAX_EMPTY_LINES,
+          },
+        ],
         'html/no-nested-interactive': 'error',
         'html/no-non-scalable-viewport': 'error',
         'html/no-positive-tabindex': 'error',
@@ -711,9 +1104,13 @@ export const html = async (): Promise<Config[]> => {
         'html/no-trailing-spaces': 'error',
         'html/no-whitespace-only-children': 'error',
         'html/prefer-https': 'error',
-        'html/quotes': ['error', 'double', {
-          enforceTemplatedAttrValue: true,
-        }],
+        'html/quotes': [
+          'error',
+          'double',
+          {
+            enforceTemplatedAttrValue: true,
+          },
+        ],
         'html/require-attrs': [
           'error',
           ...REQUIRED_ATTRIBUTES,
@@ -729,9 +1126,12 @@ export const html = async (): Promise<Config[]> => {
         'html/require-meta-description': 'error',
         'html/require-meta-viewport': 'error',
         'html/require-open-graph-protocol': 'error',
-        'html/sort-attrs': ['error', {
-          priority: ATTRIBUTE_PRIORITY,
-        }],
+        'html/sort-attrs': [
+          'error',
+          {
+            priority: ATTRIBUTE_PRIORITY,
+          },
+        ],
         'html/svg-require-viewbox': 'error',
       },
     },

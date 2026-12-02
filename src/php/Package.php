@@ -13,6 +13,7 @@ use function in_array;
  */
 enum Package: string
 {
+    case CommonMark              = 'league/commonmark';
     case DependencyInjection     = 'symfony/dependency-injection';
     case DoctrineOrm             = 'doctrine/orm';
     case ExtensionInstaller      = 'phpstan/extension-installer';

@@ -1,4 +1,4 @@
-# `BoolishPrefixRule` [🔍](../../../../src/php/PhpStan/Rule/BoolishPrefixRule.php 'Go to source')
+# 🔬 `BoolishPrefixRule` [🔍](../../../../src/php/PhpStan/Rule/BoolishPrefixRule.php 'Go to source')
 
 Every boolean-typed symbol must start with a recognized boolish prefix (`is`, `has`, `can`, and so on),
 and — in reverse — a non-boolean symbol must not. The aim is that boolean-ness is obvious from the name alone,
@@ -28,8 +28,9 @@ Recognized prefixes fall into a few families — modal and copula verbs (`is`, `
 capability verbs (`needs`, `requires`, `supports`, …),
 and object-relation verbs (`contains`, `allows`, `equals`, …)
 — each reading as boolean on a value and on a method alike.
-Two are one-sided: `as` flags a value-holder only (on a method it reads as a converter),
-while `do` marks a command, allowed anywhere but never reserved.
+Three are one-sided: `as` flags a value-holder only (on a method it reads as a converter),
+`do` marks a command, allowed anywhere but never reserved,
+and `on` marks an event handler, allowed on a method or function but never reserved.
 A method named `as`/`to` + `bool`/`boolean` is itself a converter, satisfying the rule by naming `bool` as its target.
 
 ```php
@@ -73,9 +74,10 @@ final class GoodReport
 }
 ```
 
-Two exemptions cover routine, legitimate collisions:
+Three exemptions cover routine, legitimate collisions:
 
 - `do` is never reserved — commands such as `doReset(): void` are expected to return a non-boolean.
+- `on` is never reserved — event handlers such as `onSubmit(): bool` may return anything.
 - The colliders `matches`, `starts`, and `ends` are reserved on methods and functions only.
   Their third-person form is a canonical non-boolean value,
   so `$matches` (a `preg_match` result), `$startsAt`, and `$endsAt` stay free,

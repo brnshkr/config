@@ -52,6 +52,14 @@ final class ApiOrInternalTagRuleTest extends AbstractRuleTestCase
         );
     }
 
+    public function testTheFixAddsInternalToAnUntaggedDeclaration(): void
+    {
+        $this->fix(
+            __DIR__ . '/../../Fixtures/PhpStan/Rule/ApiOrInternalTag/Fix.php',
+            __DIR__ . '/../../Fixtures/PhpStan/Rule/ApiOrInternalTag/Fix.fixed.php',
+        );
+    }
+
     #[Override]
     protected function getErrorFormatter(): ErrorMessageFormatter
     {

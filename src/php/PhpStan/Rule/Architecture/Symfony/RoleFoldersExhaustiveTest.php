@@ -24,7 +24,7 @@ use PHPat\Test\Builder\BuildStep;
  * ```php
  * use Brnshkr\Config\PhpStan;
  *
- * PhpStan::configurePhpAtTest(RoleFoldersExhaustiveTest::class, ['root' => 'Acme']);
+ * PhpStan::configurePhpAtTest(RoleFoldersExhaustiveTest::class, ['roots' => ['Acme']]);
  * ```
  */
 final readonly class RoleFoldersExhaustiveTest
@@ -33,22 +33,33 @@ final readonly class RoleFoldersExhaustiveTest
 
     public const array DEFAULT_ALLOWED_FOLDERS = [
         'Command',
+        'Config',
         'Controller',
         'DataFixtures',
         'DependencyInjection',
         'Entity',
         'EventListener',
         'EventSubscriber',
+        'Exception',
         'Form',
         'Message',
         'MessageHandler',
+        'Middleware',
         'Model',
+        'RemoteEvent',
         'Repository',
+        'Scheduler',
         'Security\Authenticator',
+        'Security\Checker',
+        'Security\EntryPoint',
+        'Security\Handler',
+        'Security\Provider',
         'Security\Voter',
         'Serializer',
         'Service',
         'Twig',
+        'Validator',
+        'Webhook',
     ];
 
     /**

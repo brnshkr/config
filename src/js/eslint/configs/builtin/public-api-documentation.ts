@@ -13,8 +13,6 @@ import {
   resolveFunctionShape,
 } from '#eslint/utils/ast.ts';
 
-import { buildExportVisitors } from '#eslint/utils/exports.ts';
-
 import {
   extractBlockComment,
   getEffectiveVisibilityTag,
@@ -29,13 +27,14 @@ import {
   TAG_INTERNAL,
 } from '#eslint/utils/jsdoc.ts';
 
-import { isPublicApiFile } from '#eslint/utils/public-api.ts';
+import { buildExportVisitors } from '#eslint/utils/package/exported-symbols.ts';
+import { isPublicApiFile } from '#eslint/utils/package/public-api.ts';
+import { getPackageExportsResolverOptions, getTypeInformation, toTypeScriptContext } from '#eslint/utils/rule/context.ts';
 
 import type { ParserServicesWithTypeInformation, TSESLint, TSESTree } from '@typescript-eslint/utils';
 import type ts from 'typescript';
 import type { RuleDefinition } from '#eslint/configs/builtin/index.ts';
-import type { ExportedSymbol } from '#eslint/utils/exports.ts';
-import type { PackageExportsResolverOptions } from '#eslint/utils/package-exports.ts';
+import type { ExportedSymbol } from '#eslint/utils/package/exported-symbols.ts';
 import type { Maybe } from '#shared/types/core.ts';
 
 export const MESSAGE_ID_MISSING_DESCRIPTION = 'missingDescription';
@@ -70,14 +69,14 @@ interface RuleContext {
   services: Maybe<ParserServicesWithTypeInformation>;
 }
 
-const hasInheritDocTag = (comment: Maybe<string>): boolean => /\*\s+@inheritdoc\b/iv.test(comment ?? '');
+const hasInheritDocTag = (comment = ''): boolean => /\*\s+@inheritdoc\b/iv.test(comment);
 
 const isDocumentedByAncestor = (
   services: Maybe<ParserServicesWithTypeInformation>,
   node: TSESTree.ClassDeclaration | TSESTree.TSInterfaceDeclaration,
   memberName: string,
 ): boolean => {
-  const program = <ts.Program | null | undefined>services?.program;
+  const program = <Maybe<ts.Program | null>>services?.program;
 
   const declaration = <Maybe<ts.ClassLikeDeclaration | ts.InterfaceDeclaration>>services
     ?.esTreeNodeToTSNodeMap
@@ -243,7 +242,9 @@ const checkClassMembers = (
 
     checkFunctionLike(ruleContext, {
       anchor: member,
-      kind: member.kind === 'constructor' ? KIND_CONSTRUCTOR : KIND_METHOD,
+      kind: member.kind === 'constructor'
+        ? KIND_CONSTRUCTOR
+        : KIND_METHOD,
       name: getNamedKeyText(member.key),
       comment: methodComment,
       parameters: member.value.params,
@@ -366,20 +367,21 @@ export const publicApiDocumentationRule = <const>{
    * @throws {TypeError}
    */
   create: (context) => {
-    const options = <PackageExportsResolverOptions>(context.options[0] ?? {});
+    const options = getPackageExportsResolverOptions(context);
 
     if (!isPublicApiFile(options, context.cwd, context.filename)) {
       return {};
     }
 
-    const sourceCode = <TSESLint.SourceCode><unknown>context.sourceCode;
+    const typeScriptContext = toTypeScriptContext(context);
+    const { sourceCode } = typeScriptContext;
     const fileComment = getFileLevelBlockComment(sourceCode);
 
     const ruleContext = <const>{
-      context: <TSESLint.RuleContext<string, unknown[]>><unknown>context,
+      context: typeScriptContext,
       sourceCode,
       fileComment,
-      services: <Maybe<ParserServicesWithTypeInformation>><unknown>sourceCode.parserServices,
+      services: getTypeInformation(sourceCode),
     } satisfies RuleContext;
 
     return buildExportVisitors(sourceCode, (symbol) => {

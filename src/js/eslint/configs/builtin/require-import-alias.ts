@@ -4,7 +4,7 @@
 
 import path from 'node:path';
 
-import { loadPackageImports } from '#eslint/utils/package-imports.ts';
+import { loadPackageImports } from '#eslint/utils/package/imports.ts';
 import { loadTsConfigCustomConditions, loadTsConfigPaths, resolveTsConfigPath } from '#eslint/utils/tsconfig.ts';
 import { toPosix } from '#shared/utils/filesystem.ts';
 import { objectEntries } from '#shared/utils/object.ts';
@@ -86,7 +86,9 @@ const compareSpecifiers = (left: string, right: string): number => {
 
   const lengthDifference = left.length - right.length;
 
-  return lengthDifference === 0 ? left.localeCompare(right) : lengthDifference;
+  return lengthDifference === 0
+    ? left.localeCompare(right)
+    : lengthDifference;
 };
 
 const findAliasReplacement = (mappings: AliasMapping[], absolutePath: string): Maybe<string> => mappings

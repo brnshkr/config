@@ -24,7 +24,7 @@ use PHPat\Test\Builder\BuildStep;
  * ```php
  * use Brnshkr\Config\PhpStan;
  *
- * PhpStan::configurePhpAtTest(CastTest::class, ['root' => 'Acme']);
+ * PhpStan::configurePhpAtTest(CastTest::class, ['roots' => ['Acme']]);
  * ```
  */
 final readonly class CastTest

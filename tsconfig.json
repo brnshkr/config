@@ -1,5 +1,5 @@
 {
-  "extends": "./conf/tsconfig.json",
+  "extends": "./conf/tsconfig.app.json",
   "compilerOptions": {
     "paths": {
       "@brnshkr/config/*": [

@@ -7,18 +7,16 @@ namespace Brnshkr\Config\Tests;
 use Brnshkr\Config\ComposerJson;
 use Brnshkr\Config\Json;
 use Brnshkr\Config\Str;
+use Brnshkr\Config\Tests\Trait\TemporaryRootTrait;
 use Composer\InstalledVersions;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use Symfony\Component\Filesystem\Filesystem;
-use Symfony\Component\Filesystem\Path;
 
 use function chdir;
 use function getcwd;
-use function realpath;
-use function sys_get_temp_dir;
 
 /**
  * @internal
@@ -28,6 +26,10 @@ use function sys_get_temp_dir;
 #[UsesClass(Str::class)]
 final class ComposerJsonTest extends TestCase
 {
+    use TemporaryRootTrait;
+
+    private const string TEMPORARY_ROOT_PREFIX = 'brnshkr-composer-json-';
+
     public function testALookupFromAnotherDirectoryDoesNotReplaceTheOneForThisProject(): void
     {
         $directory    = getcwd() ?: '.';
@@ -97,7 +99,7 @@ final class ComposerJsonTest extends TestCase
 
     public function testADevelopmentOnlyPackageIsFoundInTheVendorDirectory(): void
     {
-        $vendorDirectory = realpath(__DIR__ . '/Fixtures/ComposerJson/transitive') . '/vendor';
+        $vendorDirectory = (new Filesystem())->readlink(__DIR__ . '/Fixtures/ComposerJson/transitive', true) . '/vendor';
 
         self::assertSame([
             'acme/direct-dev'     => $vendorDirectory . '/acme/direct-dev',
@@ -119,25 +121,20 @@ final class ComposerJsonTest extends TestCase
     {
         $directory = __DIR__ . '/Fixtures/ComposerJson/renamed';
 
-        self::assertSame([realpath($directory)], ComposerJson::forPath($directory . '/acme.json')->getDevelopmentDirectories());
+        self::assertSame([(new Filesystem())->readlink($directory, true)], ComposerJson::forPath($directory . '/acme.json')->getDevelopmentDirectories());
     }
 
     public function testAnAbsoluteVendorDirectoryIsTakenAsIs(): void
     {
-        $filesystem = new Filesystem();
-        $manifest   = sys_get_temp_dir() . '/brnshkr-absolute-vendor/composer.json';
+        $manifest = $this->createTemporaryRoot(self::TEMPORARY_ROOT_PREFIX) . '/composer.json';
 
-        $filesystem->dumpFile($manifest, Json::encode([
+        (new Filesystem())->dumpFile($manifest, Json::encode([
             'require-dev' => ['acme/direct-dev' => '^1.0'],
             'config'      => ['vendor-dir' => __DIR__ . '/Fixtures/ComposerJson/transitive/vendor'],
         ]));
 
-        try {
-            self::assertContains('Acme\DirectDev', ComposerJson::forPath($manifest)->getDevelopmentOnlyPackageNamespaces());
-            self::assertSame(__DIR__ . '/Fixtures/ComposerJson/transitive/vendor', ComposerJson::forPath($manifest)->getVendorDirectory());
-        } finally {
-            $filesystem->remove(Path::getDirectory($manifest));
-        }
+        self::assertContains('Acme\DirectDev', ComposerJson::forPath($manifest)->getDevelopmentOnlyPackageNamespaces());
+        self::assertSame(__DIR__ . '/Fixtures/ComposerJson/transitive/vendor', ComposerJson::forPath($manifest)->getVendorDirectory());
     }
 
     public function testThePackageNameSplitsIntoItsOrganizationAndItsName(): void
@@ -156,7 +153,7 @@ final class ComposerJsonTest extends TestCase
         self::assertNull($composerJson->getPackageFullName());
 
         $this->expectException(RuntimeException::class);
-        $this->expectExceptionMessage('Failed to read package name from composer.json file.');
+        $this->expectExceptionMessage('Package name not found in "composer.json".');
 
         $composerJson->getPackageName();
     }
@@ -168,12 +165,17 @@ final class ComposerJsonTest extends TestCase
         self::assertNull(self::fixture('plain')->getPackageType());
     }
 
-    public function testAManifestWithoutAVersionRefusesToNameOne(): void
+    public function testAManifestWithoutAVersionTakesTheInstalledOne(): void
     {
-        $this->expectException(RuntimeException::class);
-        $this->expectExceptionMessage('Failed to read package version from composer.json file.');
+        self::assertSame(
+            InstalledVersions::getPrettyVersion('symfony/console'),
+            self::fixture('installed')->getPackageVersion(),
+        );
+    }
 
-        self::fixture('plain')->getPackageVersion();
+    public function testAManifestWithoutAVersionThatNothingInstalledIsADevelopmentVersion(): void
+    {
+        self::assertSame('0.0.0-dev', self::fixture('plain')->getPackageVersion());
     }
 
     public function testEachRequirementListReadsItsOwnSection(): void

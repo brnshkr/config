@@ -105,6 +105,8 @@ final class Caller
         new InternalPositional('a');
         (new Overriding())->exempt('a');
         (new OverridingPositional())->relaxed('a');
+        Options::create(...);
+        (new Options())->with(...);
     }
 
     public function bad(): void

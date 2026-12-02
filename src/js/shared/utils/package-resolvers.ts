@@ -16,6 +16,7 @@ const requireModule = createRequire(import.meta.url);
 export const ESLINT_PACKAGES = <const>{
   CONFUSING_BROWSER_GLOBALS: 'confusing-browser-globals',
   ESLINT_CSS: '@eslint/css',
+  ESLINT_CSSICORN: 'eslint-cssicorn',
   ESLINT_IMPORT_RESOLVER_TYPESCRIPT: 'eslint-import-resolver-typescript',
   ESLINT_JS: '@eslint/js',
   ESLINT_JSON: '@eslint/json',
@@ -59,6 +60,9 @@ export const ESLINT_PACKAGE_RESOLVERS = <const>{
   ),
   [ESLINT_PACKAGES.ESLINT_CSS]: async () => interopImport(
     import('@eslint/css'),
+  ),
+  [ESLINT_PACKAGES.ESLINT_CSSICORN]: async () => interopImport(
+    import('eslint-cssicorn'),
   ),
   [ESLINT_PACKAGES.ESLINT_JS]: async () => interopImport(
     import('@eslint/js'),
@@ -170,6 +174,7 @@ export const COMMITLINT_PACKAGE_RESOLVERS = <const>{
   [COMMITLINT_PACKAGES.COMMITLINT_PLUGIN_FUNCTION_RULES]: () => isPackageInstalled(
     COMMITLINT_PACKAGES.COMMITLINT_PLUGIN_FUNCTION_RULES,
   ),
+  // eslint-disable-next-line ts/no-unsafe-type-assertion -- The package exports a commitlint plugin
   [COMMITLINT_PACKAGES.COMMITLINT_PLUGIN_TENSE]: () => <Plugin>requireModule(
     COMMITLINT_PACKAGES.COMMITLINT_PLUGIN_TENSE,
   ),
@@ -178,7 +183,6 @@ export const COMMITLINT_PACKAGE_RESOLVERS = <const>{
 export const MARKDOWNLINT_PACKAGES = <const>{
   MARKDOWNLINT_GITHUB: '@github/markdownlint-github',
   MARKDOWNLINT_RULES: '@hongminhee/markdownlint-rules',
-  MARKDOWNLINT_RULE_NO_TRAILING_SLASH_IN_LINKS: 'markdownlint-rule-no-trailing-slash-in-links',
   MARKDOWNLINT_RULE_RELATIVE_LINKS: 'markdownlint-rule-relative-links',
   MARKDOWNLINT_RULE_SEARCH_REPLACE: 'markdownlint-rule-search-replace',
   MARKDOWNLINT_RULE_TABLE_FORMAT: 'markdownlint-rule-table-format',
@@ -192,9 +196,6 @@ export const MARKDOWNLINT_PACKAGE_RESOLVERS = <const>{
   ),
   [MARKDOWNLINT_PACKAGES.MARKDOWNLINT_RULES]: () => isPackageInstalled(
     MARKDOWNLINT_PACKAGES.MARKDOWNLINT_RULES,
-  ),
-  [MARKDOWNLINT_PACKAGES.MARKDOWNLINT_RULE_NO_TRAILING_SLASH_IN_LINKS]: () => isPackageInstalled(
-    MARKDOWNLINT_PACKAGES.MARKDOWNLINT_RULE_NO_TRAILING_SLASH_IN_LINKS,
   ),
   [MARKDOWNLINT_PACKAGES.MARKDOWNLINT_RULE_RELATIVE_LINKS]: () => isPackageInstalled(
     MARKDOWNLINT_PACKAGES.MARKDOWNLINT_RULE_RELATIVE_LINKS,
@@ -216,8 +217,10 @@ export type PatternPackage = typeof PATTERN_PACKAGES[keyof typeof PATTERN_PACKAG
 
 // NOTICE: Configured patterns are compiled synchronously, and both packages are CommonJS
 export const PATTERN_PACKAGE_RESOLVERS = <const>{
+  /* eslint-disable ts/no-unsafe-type-assertion -- Packages export what their types declare */
   [PATTERN_PACKAGES.REGEXPP]: () => <{ RegExpParser: typeof RegExpParser }>requireModule(PATTERN_PACKAGES.REGEXPP),
   [PATTERN_PACKAGES.SCSLRE]: () => <{ analyse: typeof analyse }>requireModule(PATTERN_PACKAGES.SCSLRE),
+  /* eslint-enable ts/no-unsafe-type-assertion */
 } satisfies Record<PatternPackage, () => unknown>;
 
 export const STYLELINT_PACKAGES = <const>{

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Brnshkr\Config\PhpStan\ThrowTypeExtension;
 
 use Brnshkr\Config\FileFinder;
+use Brnshkr\Config\PhpStan\Reflection;
 use InvalidArgumentException;
 use Override;
 use PhpParser\Node\Expr\StaticCall;
@@ -19,7 +20,6 @@ use PHPStan\Type\TypeCombinator;
 use function array_any;
 use function array_map;
 use function array_merge;
-use function count;
 use function in_array;
 
 /**
@@ -57,8 +57,7 @@ final readonly class FileFinderThrowTypeExtension implements DynamicStaticMethod
         Scope $scope,
     ): ?Type {
         $throwType          = $methodReflection->getThrowType();
-        $arguments          = $staticCall->getArgs();
-        $extensionsArgument = count($arguments) < 2 || !isset($arguments[1]) ? null : $arguments[1];
+        $extensionsArgument = Reflection::getArguments($staticCall)[1] ?? null;
 
         $isEveryExtensionSupported = $extensionsArgument === null
             || !self::hasUnsupportedExtension($scope->getType($extensionsArgument->value));

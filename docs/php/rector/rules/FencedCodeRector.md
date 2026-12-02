@@ -1,4 +1,4 @@
-# `FencedCodeRector` [🔍](../../../../src/php/Rector/Rule/FencedCodeRector.php 'Go to source')
+# 🔧 `FencedCodeRector` [🔍](../../../../src/php/Rector/Rule/FencedCodeRector.php 'Go to source')
 
 PHP code blocks in docblocks and Markdown pages are refactored with the configured rules,
 except rules that only fit a whole file or would change what an example shows.
@@ -19,6 +19,7 @@ return $isActive === true;
 
 A code block preceded by `<!-- brnshkr-skip -->` is left alone, and so is one Rector cannot analyze.
 Code blocks are read with `league/commonmark`; without it, none are refactored.
+Rector refactors a block with `file=tests/EmailTest.php` as `tests/EmailTest.php`.
 
 ## Options
 

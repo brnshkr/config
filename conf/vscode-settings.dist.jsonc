@@ -10,9 +10,6 @@
     "*.neon": "yaml",
     "LICENSE": "plaintext"
   },
-  "emmet.includeLanguages": {
-    "twig": "html"
-  },
   "workbench.editorAssociations": {
     "*.svg": "default"
   },
@@ -95,6 +92,10 @@
     "**/temp/**": true,
     "**/tests/**/fixtures/**": true,
     "**/tmp/**": true,
+    "**/var/cache/**": true,
+    "**/var/log/**": true,
+    "**/var/symfony-lsp/**": true,
+    "**/var/versions/**": true,
     "**/vendor/**": true,
     "**/vite.config.*.timestamp-*": true,
     "**/yarn.lock": true
@@ -135,6 +136,10 @@
     "**/temp/**": true,
     "**/tests/**/fixtures/**": true,
     "**/tmp/**": true,
+    "**/var/cache/**": true,
+    "**/var/log/**": true,
+    "**/var/symfony-lsp/**": true,
+    "**/var/versions/**": true,
     "**/vendor/**": true,
     "**/vite.config.*.timestamp-*": true,
     "**/yarn.lock": true
@@ -176,6 +181,10 @@
     "**/temp/**": true,
     "**/tests/**/fixtures/**": true,
     "**/tmp/**": true,
+    "**/var/cache/**": true,
+    "**/var/log/**": true,
+    "**/var/symfony-lsp/**": true,
+    "**/var/versions/**": true,
     "**/vendor/**": true,
     "**/vite.config.*.timestamp-*": true,
     "**/yarn.lock": true

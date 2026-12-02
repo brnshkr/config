@@ -12,7 +12,7 @@ use PHPat\Test\Builder\BuildStep;
 /**
  * Enforce Symfony/Doctrine repository placement and base class.
  *
- * Classes named `*Repository` must live under `<root>\Repository`, and every `*Repository`
+ * Classes named `*Repository` must live in a `Repository` namespace below `<root>`, and every `*Repository`
  * in that folder must extend `Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository`.
  *
  * @api
@@ -23,7 +23,7 @@ use PHPat\Test\Builder\BuildStep;
  * ```php
  * use Brnshkr\Config\PhpStan;
  *
- * PhpStan::configurePhpAtTest(RepositoryTest::class, ['root' => 'Acme']);
+ * PhpStan::configurePhpAtTest(RepositoryTest::class, ['roots' => ['Acme']]);
  * ```
  */
 final readonly class RepositoryTest
@@ -48,7 +48,7 @@ final readonly class RepositoryTest
     public function getRules(): iterable
     {
         foreach ($this->roots as $root) {
-            yield self::buildPlacementRule(
+            yield self::buildRolePlacementRule(
                 $root,
                 [self::selectByClassnameSuffix('Repository')],
                 'Repository',
@@ -57,7 +57,7 @@ final readonly class RepositoryTest
 
             yield self::buildMustExtendRule(
                 Selector::AllOf(
-                    Selector::inNamespace($root . '\Repository'),
+                    self::selectInRoleNamespace($root, 'Repository'),
                     self::selectByClassnameSuffix('Repository'),
                 ),
                 'Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository',

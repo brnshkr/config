@@ -21,6 +21,9 @@ use Brnshkr\Config\Tests\Fixtures\PhpStan\Rule\FencedCode\Preset as AliasedPrese
  * $class   = Builder::class;
  * $preset  = AliasedPreset::forRoot(root: 'Acme', modules: ['User']);
  * $grouped = GroupedPreset::forRoot(root: 'Acme');
+ * $factory = Builder::create(...);
+ * $adder   = $builder->addPath(...);
+ * $partial = $builder->addPath(?, false);
  * $user    = new \Acme\User\User();
  *
  * $builder->addPath('src')->addPath('tests', false)->build();
@@ -51,9 +54,13 @@ function trustsMagic(): void {}
  * $value = Builder::MISSING; // ERROR Constant `Brnshkr\Config\Tests\Fixtures\PhpStan\Rule\FencedCode\Builder::MISSING` does not exist.
  * Builder::create()->addPath(path: 'src'); // ERROR Call to `Brnshkr\Config\Tests\Fixtures\PhpStan\Rule\FencedCode\Builder::addPath()` must not name its arguments, because it is tagged `@no-named-arguments`.
  * Preset::forRoot('Acme'); // ERROR Call to `Brnshkr\Config\Tests\Fixtures\PhpStan\Rule\FencedCode\Preset::forRoot()` must name its arguments, because it is tagged `@named-arguments`.
- * Preset::forRoot(root: 'Acme', unknown: 1); // ERROR Call to `Brnshkr\Config\Tests\Fixtures\PhpStan\Rule\FencedCode\Preset::forRoot()` names unknown parameter `$unknown`.
+ * Preset::forRoot(root: 'Acme', unknown: 1); // ERROR Call to `Brnshkr\Config\Tests\Fixtures\PhpStan\Rule\FencedCode\Preset::forRoot()` passes unknown named argument `$unknown`.
  * Builder::create()->addPath('src', true, false); // ERROR Call to `Brnshkr\Config\Tests\Fixtures\PhpStan\Rule\FencedCode\Builder::addPath()` passes 3 arguments, but it takes 1 to 2.
  * Builder::create()->addPath(); // ERROR Call to `Brnshkr\Config\Tests\Fixtures\PhpStan\Rule\FencedCode\Builder::addPath()` passes 0 arguments, but it takes 1 to 2.
+ * Builder::create()->addPath(?, ?, ?); // ERROR Call to `Brnshkr\Config\Tests\Fixtures\PhpStan\Rule\FencedCode\Builder::addPath()` passes 3 arguments, but it takes 1 to 2.
+ * Builder::create()->addPath(path: ?); // ERROR Call to `Brnshkr\Config\Tests\Fixtures\PhpStan\Rule\FencedCode\Builder::addPath()` must not name its arguments, because it is tagged `@no-named-arguments`.
+ * Preset::forRoot(?); // ERROR Call to `Brnshkr\Config\Tests\Fixtures\PhpStan\Rule\FencedCode\Preset::forRoot()` must name its arguments, because it is tagged `@named-arguments`.
+ * Preset::forRoot(root: ?, unknown: ?); // ERROR Call to `Brnshkr\Config\Tests\Fixtures\PhpStan\Rule\FencedCode\Preset::forRoot()` passes unknown named argument `$unknown`.
  * ```
  */
 function reports(): void {}

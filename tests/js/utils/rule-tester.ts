@@ -2,6 +2,7 @@ import path from 'node:path';
 
 import { RuleTester } from 'eslint';
 import tseslint from 'typescript-eslint';
+import { expect } from 'vitest';
 
 import { RULE_DEFINITIONS } from '#eslint/configs/builtin/index.ts';
 import { objectEntries } from '#shared/utils/object.ts';
@@ -115,6 +116,8 @@ const getRuleName = (rule: RuleDefinition): string => {
  */
 export const runRuleTests = (ruleTester: RuleTester, rule: RuleDefinition, tests: RuleTests): void => {
   ruleTester.run(getRuleName(rule), rule, tests);
+
+  expect(tests.valid.length + tests.invalid.length).toBeGreaterThan(0);
 };
 
 /**

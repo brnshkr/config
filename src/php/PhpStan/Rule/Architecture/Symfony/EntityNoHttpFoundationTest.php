@@ -22,7 +22,7 @@ use PHPat\Test\Builder\BuildStep;
  * ```php
  * use Brnshkr\Config\PhpStan;
  *
- * PhpStan::configurePhpAtTest(EntityNoHttpFoundationTest::class, ['root' => 'Acme']);
+ * PhpStan::configurePhpAtTest(EntityNoHttpFoundationTest::class, ['roots' => ['Acme']]);
  * ```
  */
 final readonly class EntityNoHttpFoundationTest
@@ -48,7 +48,7 @@ final readonly class EntityNoHttpFoundationTest
     {
         foreach ($this->roots as $root) {
             yield self::buildNamespaceIsolationRule(
-                $root . '\Entity',
+                self::selectInRoleNamespace($root, 'Entity'),
                 'Symfony\Component\HttpFoundation',
                 'Entities must not depend on Symfony\Component\HttpFoundation.',
             );

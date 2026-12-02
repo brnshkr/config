@@ -16,6 +16,8 @@ use Brnshkr\Config\PhpCsFixer\Fixer\MarkdownSafeFixer;
 use Brnshkr\Config\ProjectDirectory;
 use Brnshkr\Config\Str;
 use Brnshkr\Config\TwigCsFixer;
+use Override;
+use PhpCsFixer\Config\RuleCustomisationPolicyInterface;
 use PhpCsFixer\Tokenizer\Tokens;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -398,6 +400,108 @@ final class FencedCodeFixerTest extends TestCase
                 $user=new User( 'acme' );
                 ```
                 </p>
+
+                PHP,
+        ];
+    }
+
+    #[DataProvider('provideTheRuleCustomisationPolicyDecidesPerFenceCases')]
+    public function testTheRuleCustomisationPolicyDecidesPerFence(string $fileName, string $code, string $expectedCode): void
+    {
+        $config = PhpCsFixer::getConfig()->setRuleCustomisationPolicy(new class implements RuleCustomisationPolicyInterface {
+            #[Override]
+            public function getPolicyVersionForCache(): string
+            {
+                return '1.0.0';
+            }
+
+            #[Override]
+            public function getRuleCustomisers(): array
+            {
+                return [
+                    'static_lambda' => static fn (object $file): bool => !$file instanceof SplFileInfo
+                        || !Str::startsWith($file->getRelativePathname(), 'tests/'),
+                ];
+            }
+        });
+
+        $fencedCodeFixer = array_find(
+            $config->getCustomFixers(),
+            static fn (object $fixer): bool => $fixer instanceof FencedCodeFixer,
+        );
+
+        self::assertInstanceOf(FencedCodeFixer::class, $fencedCodeFixer);
+
+        $tokens = Tokens::fromCode($code);
+
+        $fencedCodeFixer->fix(new SplFileInfo($fileName, '', $fileName), $tokens);
+
+        self::assertSame($expectedCode, $tokens->generateCode());
+    }
+
+    /**
+     * @return iterable<string, array{
+     *     0: string,
+     *     1: string,
+     *     2: string,
+     * }>
+     */
+    public static function provideTheRuleCustomisationPolicyDecidesPerFenceCases(): iterable
+    {
+        yield 'a Markdown fence naming a test file from the root' => [
+            'docs/guide.md',
+            <<<'MARKDOWN'
+                ```php file=tests/EmailTest.php
+                $callback = function (): void {};
+                ```
+
+                MARKDOWN,
+            <<<'MARKDOWN'
+                ```php file=tests/EmailTest.php
+                $callback = function (): void {};
+                ```
+
+                MARKDOWN,
+        ];
+
+        yield 'a Markdown fence without a file path' => [
+            'README.md',
+            <<<'MARKDOWN'
+                ```php
+                $callback = function (): void {};
+                ```
+
+                MARKDOWN,
+            <<<'MARKDOWN'
+                ```php
+                $callback = static function (): void {};
+                ```
+
+                MARKDOWN,
+        ];
+
+        yield 'a docblock fence in a test file' => [
+            'tests/EmailTest.php',
+            <<<'PHP'
+                <?php
+
+                /**
+                 * ```php
+                 * $callback = function (): void {};
+                 * ```
+                 */
+                function acme(): void {}
+
+                PHP,
+            <<<'PHP'
+                <?php
+
+                /**
+                 * ```php
+                 * $callback = function (): void {};
+                 * ```
+                 */
+                function acme(): void {}
 
                 PHP,
         ];
